@@ -53,12 +53,21 @@ const getHeaders = (token?: string): HeadersInit => {
   };
   const authToken =
     token ||
-    localStorage.getItem('barangay_auth_token') ||
+    sessionStorage.getItem('barangay_auth_token') ||
     sessionStorage.getItem('barangay_resident_auth_token');
   if (authToken) {
     headers['Authorization'] = `Bearer ${authToken}`;
   }
   return headers;
+};
+
+const throwIfUnauthorized = (res: Response, fallbackMessage: string): void => {
+  if (res.status === 401 || res.status === 403) {
+    throw new Error('UNAUTHORIZED');
+  }
+  if (!res.ok) {
+    throw new Error(fallbackMessage);
+  }
 };
 
 export const laravelApi = {
@@ -108,7 +117,9 @@ export const laravelApi = {
       throw new Error(data.message || 'Invalid official credentials');
     }
     if (data.token) {
-      localStorage.setItem('barangay_auth_token', data.token);
+      sessionStorage.setItem('barangay_auth_token', data.token);
+      sessionStorage.removeItem('barangay_resident_auth_token');
+      localStorage.removeItem('barangay_auth_token');
     }
     return data;
   },
@@ -125,6 +136,8 @@ export const laravelApi = {
     }
     if (data.token) {
       sessionStorage.setItem('barangay_resident_auth_token', data.token);
+      sessionStorage.removeItem('barangay_auth_token');
+      localStorage.removeItem('barangay_auth_token');
     }
     return data;
   },
@@ -152,7 +165,7 @@ export const laravelApi = {
   async getHouseholdAccounts(barangay?: string): Promise<HouseholdAccount[]> {
     const query = barangay ? `?barangay=${encodeURIComponent(barangay)}` : '';
     const res = await fetch(`${API_BASE_URL}/household-accounts${query}`, { headers: getHeaders() });
-    if (!res.ok) throw new Error('Failed to fetch household accounts from backend');
+    throwIfUnauthorized(res, 'Failed to fetch household accounts from backend');
     const data = await res.json();
     return data.data || [];
   },
@@ -179,13 +192,20 @@ export const laravelApi = {
 
   async logout(): Promise<void> {
     try {
-      await fetch(`${API_BASE_URL}/auth/logout`, {
-        method: 'POST',
-        headers: getHeaders(),
-      });
+      const hasToken = Boolean(
+        sessionStorage.getItem('barangay_auth_token') ||
+        sessionStorage.getItem('barangay_resident_auth_token')
+      );
+      if (hasToken) {
+        await fetch(`${API_BASE_URL}/auth/logout`, {
+          method: 'POST',
+          headers: getHeaders(),
+        });
+      }
     } finally {
-      localStorage.removeItem('barangay_auth_token');
+      sessionStorage.removeItem('barangay_auth_token');
       sessionStorage.removeItem('barangay_resident_auth_token');
+      localStorage.removeItem('barangay_auth_token');
     }
   },
 
@@ -195,7 +215,6 @@ export const laravelApi = {
     position?: string;
     username?: string;
     hasEmail?: boolean;
-    email?: string;
     emailMasked?: string;
   }> {
     const res = await fetch(`${API_BASE_URL}/auth/security-question`, {
@@ -213,7 +232,6 @@ export const laravelApi = {
       position: data.position || undefined,
       username: data.username || undefined,
       hasEmail: Boolean(data.hasEmail),
-      email: data.email || undefined,
       emailMasked: data.emailMasked || undefined,
     };
   },
@@ -270,13 +288,18 @@ export const laravelApi = {
     if (!res.ok || !data.success) {
       throw new Error(data.message || 'Password reset with OTP failed.');
     }
+    if (data.token) {
+      sessionStorage.setItem('barangay_auth_token', data.token);
+      sessionStorage.removeItem('barangay_resident_auth_token');
+      localStorage.removeItem('barangay_auth_token');
+    }
     return data;
   },
 
   async getOfficials(barangay?: string): Promise<OfficialAccount[]> {
     const query = barangay ? `?barangay=${encodeURIComponent(barangay)}` : '';
     const res = await fetch(`${API_BASE_URL}/officials${query}`, { headers: getHeaders() });
-    if (!res.ok) throw new Error('Failed to fetch officials from backend');
+    throwIfUnauthorized(res, 'Failed to fetch officials from backend');
     const data = await res.json();
     return data.data;
   },
@@ -346,7 +369,7 @@ export const laravelApi = {
   async getHouseholds(params?: { barangay?: string; purok?: string; status?: string; search?: string }): Promise<Household[]> {
     const query = params ? '?' + new URLSearchParams(params as Record<string, string>).toString() : '';
     const res = await fetch(`${API_BASE_URL}/households${query}`, { credentials: 'omit', headers: getHeaders() });
-    if (!res.ok) throw new Error(`Failed to fetch households: ${res.statusText}`);
+    throwIfUnauthorized(res, `Failed to fetch households: ${res.statusText}`);
     const data = await res.json();
     return data.data;
   },
@@ -455,7 +478,7 @@ export const laravelApi = {
   async getEvacuationCenters(barangay?: string): Promise<EvacuationCenter[]> {
     const query = barangay ? `?barangay=${encodeURIComponent(barangay)}` : '';
     const res = await fetch(`${API_BASE_URL}/evacuation-centers${query}`, { credentials: 'omit', headers: getHeaders() });
-    if (!res.ok) throw new Error('Failed to fetch evacuation centers');
+    throwIfUnauthorized(res, 'Failed to fetch evacuation centers');
     const data = await res.json();
     return data.data;
   },
@@ -518,7 +541,7 @@ export const laravelApi = {
   async getReliefDistributions(barangay?: string): Promise<ReliefDistribution[]> {
     const query = barangay ? `?barangay=${encodeURIComponent(barangay)}` : '';
     const res = await fetch(`${API_BASE_URL}/relief-distributions${query}`, { credentials: 'omit', headers: getHeaders() });
-    if (!res.ok) throw new Error('Failed to fetch relief distributions');
+    throwIfUnauthorized(res, 'Failed to fetch relief distributions');
     const data = await res.json();
     return data.data;
   },
@@ -549,7 +572,7 @@ export const laravelApi = {
 
   async getBarangayConfigs(): Promise<Record<BarangayName, BarangayConfig>> {
     const res = await fetch(`${API_BASE_URL}/barangay-configs`, { credentials: 'omit', headers: getHeaders() });
-    if (!res.ok) throw new Error('Failed to fetch barangay configurations');
+    throwIfUnauthorized(res, 'Failed to fetch barangay configurations');
     const data = await res.json();
     return data.data || {};
   },
@@ -582,7 +605,7 @@ export const laravelApi = {
   async getActivityLogs(barangay?: string): Promise<AuditLogEntry[]> {
     const query = barangay ? `?barangay=${encodeURIComponent(barangay)}` : '';
     const res = await fetch(`${API_BASE_URL}/activity-logs${query}`, { credentials: 'omit', headers: getHeaders() });
-    if (!res.ok) throw new Error('Failed to fetch activity logs');
+    throwIfUnauthorized(res, 'Failed to fetch activity logs');
     const data = await res.json();
     return data.data;
   },

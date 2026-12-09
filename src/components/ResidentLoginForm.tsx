@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { HouseholdAccount } from '../types';
+import { Household, HouseholdAccount } from '../types';
 import { laravelApi } from '../utils/laravelApi';
 import { Home, Mail, Lock, Eye, EyeOff, AlertTriangle, Clock, Moon, Sun } from 'lucide-react';
 
@@ -10,7 +10,7 @@ const LOCKOUT_DURATION_SECONDS = 10 * 60; // 10 minutes = 600s
 
 interface ResidentLoginFormProps {
   householdAccounts?: HouseholdAccount[];
-  onLoginHousehold?: (householdId: string) => void;
+  onLoginHousehold?: (householdId: string, household?: Household | null) => void;
   onNavigateToOfficialLogin?: () => void;
   onNavigateToRegister?: () => void;
   onLockoutTriggered?: (enteredEmail: string) => void;
@@ -132,7 +132,7 @@ export const ResidentLoginForm: React.FC<ResidentLoginFormProps> = ({
 
         const targetHouseholdId = res.account.householdId || res.household?.id;
         if (onLoginHousehold && targetHouseholdId) {
-          onLoginHousehold(targetHouseholdId);
+          onLoginHousehold(targetHouseholdId, res.household || null);
         }
         return;
       }
@@ -298,11 +298,10 @@ export const ResidentLoginForm: React.FC<ResidentLoginFormProps> = ({
               type="submit"
               id="btn-resident-login-submit"
               disabled={lockoutSeconds > 0}
-              className={`w-full py-3 font-black rounded-xl text-xs shadow-md transition flex items-center justify-center gap-2 uppercase tracking-wider ${
-                lockoutSeconds > 0
+              className={`w-full py-3 font-black rounded-xl text-xs shadow-md transition flex items-center justify-center gap-2 uppercase tracking-wider ${lockoutSeconds > 0
                   ? 'bg-red-950/80 border border-red-700 text-white cursor-not-allowed opacity-90'
                   : 'bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white shadow-emerald-600/30 cursor-pointer'
-              }`}
+                }`}
             >
               {lockoutSeconds > 0 ? (
                 <>

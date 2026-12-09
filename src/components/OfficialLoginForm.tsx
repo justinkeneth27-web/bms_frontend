@@ -122,16 +122,14 @@ export const OfficialLoginForm: React.FC<OfficialLoginFormProps> = ({
     setIsSubmitting(true);
 
     try {
-      // Authenticate through Laravel API backend against PostgreSQL database
+      // Authenticate strictly through Laravel API backend against PostgreSQL database
       let authenticatedAccount: OfficialAccount | null = null;
-      let isBackendReachable = false;
 
       try {
         const res = await laravelApi.login({
           username: cleanUsername,
           password: cleanPassword,
         });
-        isBackendReachable = true;
         if (res && res.success && res.official) {
           authenticatedAccount = {
             username: res.official.username,
@@ -140,40 +138,12 @@ export const OfficialLoginForm: React.FC<OfficialLoginFormProps> = ({
             officialName: res.official.officialName,
             position: res.official.position,
             phone: res.official.phone || "",
+            email: res.official.email || "",
           };
         }
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : "Invalid credentials";
-        // If backend explicitly rejected the credentials, the server is online and active
-        if (msg && !msg.toLowerCase().includes("failed to fetch") && !msg.toLowerCase().includes("network")) {
-          isBackendReachable = true;
-        }
         console.warn("Backend authentication response:", msg);
-      }
-
-      // Offline / Unreachable backend fallback ONLY (never overrides backend credential rejection)
-      if (!authenticatedAccount && !isBackendReachable) {
-        if (officialAccounts) {
-          const matched = Object.values(officialAccounts).find(
-            (acc) =>
-              acc &&
-              (acc.username.toLowerCase() === cleanUsername.toLowerCase() ||
-                acc.username.toLowerCase().replace(/^@/, "") === cleanUsername.toLowerCase())
-          );
-          if (matched && matched.passwordHash && matched.passwordHash !== "••••••••") {
-            if (matched.passwordHash === cleanPassword) {
-              authenticatedAccount = {
-                username: matched.username,
-                passwordHash: "",
-                barangay: matched.barangay,
-                officialName: matched.officialName,
-                position: matched.position,
-                phone: matched.phone || "",
-                email: matched.email || "",
-              };
-            }
-          }
-        }
       }
 
       if (!authenticatedAccount) {
@@ -366,13 +336,12 @@ export const OfficialLoginForm: React.FC<OfficialLoginFormProps> = ({
               type="submit"
               id="btn-official-login-submit"
               disabled={lockoutSeconds > 0 || isSubmitting}
-              className={`w-full py-3 text-white font-black rounded-xl text-xs shadow-md transition flex items-center justify-center gap-2 uppercase tracking-wider ${
-                lockoutSeconds > 0
+              className={`w-full py-3 text-white font-black rounded-xl text-xs shadow-md transition flex items-center justify-center gap-2 uppercase tracking-wider ${lockoutSeconds > 0
                   ? 'bg-red-950/80 border border-red-700 cursor-not-allowed opacity-90'
                   : isSubmitting
-                  ? 'bg-blue-700 opacity-90 cursor-wait'
-                  : 'bg-blue-600 hover:bg-blue-700 active:bg-blue-800 shadow-blue-600/30 cursor-pointer'
-              }`}
+                    ? 'bg-blue-700 opacity-90 cursor-wait'
+                    : 'bg-blue-600 hover:bg-blue-700 active:bg-blue-800 shadow-blue-600/30 cursor-pointer'
+                }`}
             >
               {lockoutSeconds > 0 ? (
                 <>
@@ -391,7 +360,7 @@ export const OfficialLoginForm: React.FC<OfficialLoginFormProps> = ({
                 </>
               )}
             </button>
- 
+
           </form>
         </div>
       </div>

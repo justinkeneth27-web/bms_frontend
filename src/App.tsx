@@ -15,11 +15,6 @@ import {
 } from './types';
 import {
   BARANGAY_CONFIG,
-  INITIAL_AUDIT_LOGS,
-  INITIAL_CENTERS,
-  INITIAL_HOUSEHOLDS,
-  INITIAL_NOTIFICATIONS,
-  INITIAL_RELIEF,
 } from './data/initialData';
 import { playNotificationSound } from './utils/audio';
 import { buildAuditLog, normalizeLogId, normalizeLogTimestamp } from './utils/auditLogger';
@@ -97,21 +92,20 @@ export default function App() {
 
   const [reliefRecords, setReliefRecords] = useState<ReliefDistribution[]>([]);
 
-  // Dynamic live notifications state (starts clean with zero static mock alerts; persisted per session)
+  // Dynamic live notifications state (starts clean with zero static mock alerts; persisted per authenticated session)
   const [notifications, setNotifications] = useState<NotificationItem[]>(() => {
     try {
+      const hasSession =
+        (sessionStorage.getItem('brgy_official_session_active') === 'true' &&
+          Boolean(sessionStorage.getItem('barangay_auth_token'))) ||
+        (sessionStorage.getItem('brgy_resident_session_active') === 'true' &&
+          Boolean(sessionStorage.getItem('barangay_resident_auth_token')));
+      if (!hasSession) return [];
       const saved = sessionStorage.getItem('brgy_drrm_dynamic_notifications');
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed)) {
-          return parsed.filter(
-            (n: NotificationItem) =>
-              !n.householdName?.toLowerCase().includes('penduko') &&
-              !n.message?.toLowerCase().includes('penduko') &&
-              !n.message?.toLowerCase().includes('maria elena') &&
-              !n.message?.toLowerCase().includes('juan dela cruz') &&
-              !n.message?.toLowerCase().includes('danilo c. flores')
-          );
+          return parsed;
         }
       }
     } catch {
@@ -120,15 +114,7 @@ export default function App() {
     return [];
   });
 
-  useEffect(() => {
-    try {
-      sessionStorage.setItem('brgy_drrm_dynamic_notifications', JSON.stringify(notifications));
-    } catch {
-      // ignore
-    }
-  }, [notifications]);
-
-  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>(INITIAL_AUDIT_LOGS);
+  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
 
   const [barangayConfigs, setBarangayConfigs] = useState<Record<BarangayName, BarangayConfig>>(BARANGAY_CONFIG);
 
@@ -140,22 +126,37 @@ export default function App() {
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
   const isSyncingRef = useRef<boolean>(false);
 
-  // Official authentication state (session-persisted so legitimate officials can refresh and navigate)
+  // Official authentication state (session-persisted and strictly verified against active Sanctum token)
   const [isOfficialLoggedIn, setIsOfficialLoggedIn] = useState<boolean>(() => {
     try {
-      return sessionStorage.getItem('brgy_official_session_active') === 'true';
+      return (
+        sessionStorage.getItem('brgy_official_session_active') === 'true' &&
+        Boolean(sessionStorage.getItem('barangay_auth_token'))
+      );
     } catch {
       return false;
     }
   });
-  // Resident authentication state (session-persisted)
+  // Resident authentication state (session-persisted and strictly verified against active Sanctum token)
   const [isResidentLoggedIn, setIsResidentLoggedIn] = useState<boolean>(() => {
     try {
-      return sessionStorage.getItem('brgy_resident_session_active') === 'true';
+      return (
+        sessionStorage.getItem('brgy_resident_session_active') === 'true' &&
+        Boolean(sessionStorage.getItem('barangay_resident_auth_token'))
+      );
     } catch {
       return false;
     }
   });
+
+  useEffect(() => {
+    if (!isOfficialLoggedIn && !isResidentLoggedIn) return;
+    try {
+      sessionStorage.setItem('brgy_drrm_dynamic_notifications', JSON.stringify(notifications));
+    } catch {
+      // ignore
+    }
+  }, [notifications, isOfficialLoggedIn, isResidentLoggedIn]);
 
   // Mutable refs to prevent stale closure race conditions on synchronous hashchange events
   const isOfficialLoggedInRef = useRef<boolean>(isOfficialLoggedIn);
@@ -180,9 +181,13 @@ export default function App() {
   const [currentView, setCurrentView] = useState<AppView>(() => {
     const rawView = getViewFromHash(typeof window !== 'undefined' ? window.location.hash : '');
     const isInitiallyOfficialLoggedIn =
-      typeof window !== 'undefined' && sessionStorage.getItem('brgy_official_session_active') === 'true';
+      typeof window !== 'undefined' &&
+      sessionStorage.getItem('brgy_official_session_active') === 'true' &&
+      Boolean(sessionStorage.getItem('barangay_auth_token'));
     const isInitiallyResidentLoggedIn =
-      typeof window !== 'undefined' && sessionStorage.getItem('brgy_resident_session_active') === 'true';
+      typeof window !== 'undefined' &&
+      sessionStorage.getItem('brgy_resident_session_active') === 'true' &&
+      Boolean(sessionStorage.getItem('barangay_resident_auth_token'));
 
     // Route guard: Household registration and command dashboard require official authentication first
     if ((rawView === 'household-form' || rawView === 'barangay-dashboard') && !isInitiallyOfficialLoggedIn) {
@@ -232,12 +237,12 @@ export default function App() {
     } catch {
       // ignore
     }
-    return 'hh-buang-1';
+    return '';
   });
 
   // Active household for resident dashboard
   const activeHousehold =
-    households.find((h) => h.id === activeHouseholdId) || households[0] || INITIAL_HOUSEHOLDS[0];
+    households.find((h) => h.id === activeHouseholdId) || households[0] || null;
 
   const assignedCenter = centers.find((c) => c.id === activeHousehold?.evacuationCenterId);
 
@@ -293,10 +298,14 @@ export default function App() {
       const targetView = getViewFromHash(window.location.hash);
       const isOfficialAuth =
         isOfficialLoggedInRef.current ||
-        (typeof sessionStorage !== 'undefined' && sessionStorage.getItem('brgy_official_session_active') === 'true');
+        (typeof sessionStorage !== 'undefined' &&
+          sessionStorage.getItem('brgy_official_session_active') === 'true' &&
+          Boolean(sessionStorage.getItem('barangay_auth_token')));
       const isResidentAuth =
         isResidentLoggedInRef.current ||
-        (typeof sessionStorage !== 'undefined' && sessionStorage.getItem('brgy_resident_session_active') === 'true');
+        (typeof sessionStorage !== 'undefined' &&
+          sessionStorage.getItem('brgy_resident_session_active') === 'true' &&
+          Boolean(sessionStorage.getItem('barangay_resident_auth_token')));
 
       // Security Guard: Prevent URL bypass of official login
       if (targetView === 'household-form' && !isOfficialAuth) {
@@ -373,6 +382,7 @@ export default function App() {
       localStorage.removeItem('brgy_drrm_notifications_v1');
       localStorage.removeItem('brgy_drrm_active_brgy_v1');
       localStorage.removeItem('brgy_drrm_audit_logs_v1');
+      localStorage.removeItem('barangay_auth_token');
     } catch (e) {
       console.warn('Storage cleanup error:', e);
     }
@@ -421,19 +431,21 @@ export default function App() {
 
       setAuditLogs((prev) => [entry, ...prev]);
 
-      // Asynchronously sync with Laravel backend PostgreSQL database
-      laravelApi
-        .createActivityLog({
-          actionType,
-          actorName,
-          actorRole,
-          barangay,
-          target,
-          details,
-        })
-        .catch((err) => {
-          console.warn('Backend activity log sync note:', err);
-        });
+      // Asynchronously sync with Laravel backend PostgreSQL database (official session only)
+      if (isOfficialLoggedInRef.current && sessionStorage.getItem('barangay_auth_token')) {
+        laravelApi
+          .createActivityLog({
+            actionType,
+            actorName,
+            actorRole,
+            barangay,
+            target,
+            details,
+          })
+          .catch((err) => {
+            console.warn('Backend activity log sync note:', err);
+          });
+      }
     },
     []
   );
@@ -542,89 +554,203 @@ export default function App() {
     [soundEnabled]
   );
 
-  // Bidirectional Synchronization with Laravel 11 Backend & PostgreSQL
+  // Refs for logout handlers so syncWithBackend can terminate stale/unauthorized sessions safely
+  const handleOfficialLogoutRef = useRef<(isAutoLogout?: boolean) => void>(() => { });
+  const handleResidentLogoutRef = useRef<(isAutoLogout?: boolean) => void>(() => { });
+
+  // Bidirectional Synchronization with Laravel 11 Backend & PostgreSQL (strictly authenticated)
   const syncWithBackend = useCallback(
     async (silent = false, targetBarangay?: BarangayName) => {
+      const isOfficial = isOfficialLoggedInRef.current && Boolean(sessionStorage.getItem('barangay_auth_token'));
+      const isResident = isResidentLoggedInRef.current && Boolean(sessionStorage.getItem('barangay_resident_auth_token'));
+      if (!isOfficial && !isResident) return;
+
       if (isSyncingRef.current) return;
       isSyncingRef.current = true;
       setIsSyncing(true);
       try {
-        const health = await laravelApi.checkHealth();
-        if (health.connected) {
-          setBackendStatus('connected');
-          setBackendInfo(health);
+        const activeBarangay = targetBarangay || currentBarangay;
 
-          const activeBarangay = targetBarangay || currentBarangay;
+        if (isOfficial) {
+          const health = await laravelApi.checkHealth();
+          if (health.connected) {
+            setBackendStatus('connected');
+            setBackendInfo(health);
 
-          // Fetch latest households strictly scoped to active barangay jurisdiction (DPA / RA 10173)
-          try {
-            const remoteHouseholds = await laravelApi.getHouseholds({ barangay: activeBarangay });
-            if (Array.isArray(remoteHouseholds)) {
-              setHouseholds((prev) => {
-                if (!prev || prev.length === 0) return remoteHouseholds;
-                const now = Date.now();
-                return remoteHouseholds.map((remoteH) => {
-                  const recentTs = recentlyUpdatedHouseholdsRef.current.get(remoteH.id);
-                  if (recentTs && now - recentTs < 20000) {
-                    const localH = prev.find((h) => h.id === remoteH.id);
-                    if (localH) {
-                      return {
-                        ...remoteH,
-                        status: localH.status,
-                        statusNote: localH.statusNote,
-                        lastStatusUpdate: localH.lastStatusUpdate,
-                        verificationStatus: localH.verificationStatus || remoteH.verificationStatus,
-                      };
+            // Fetch latest households strictly scoped to active barangay jurisdiction (DPA / RA 10173)
+            try {
+              const remoteHouseholds = await laravelApi.getHouseholds({ barangay: activeBarangay });
+              if (Array.isArray(remoteHouseholds)) {
+                setHouseholds((prev) => {
+                  if (!prev || prev.length === 0) return remoteHouseholds;
+                  const now = Date.now();
+                  return remoteHouseholds.map((remoteH) => {
+                    const recentTs = recentlyUpdatedHouseholdsRef.current.get(remoteH.id);
+                    if (recentTs && now - recentTs < 20000) {
+                      const localH = prev.find((h) => h.id === remoteH.id);
+                      if (localH) {
+                        return {
+                          ...remoteH,
+                          status: localH.status,
+                          statusNote: localH.statusNote,
+                          lastStatusUpdate: localH.lastStatusUpdate,
+                          verificationStatus: localH.verificationStatus || remoteH.verificationStatus,
+                        };
+                      }
                     }
-                  }
-                  return remoteH;
+                    return remoteH;
+                  });
                 });
-              });
 
-              // Dynamically populate Live Incident Stream from active real households in database
-              const activeIncidents = remoteHouseholds.filter(
-                (h) => h.barangay === activeBarangay && (h.status === 'EMERGENCY' || h.status === 'MODERATE')
-              );
+                // Dynamically populate Live Incident Stream from active real households in database
+                const activeIncidents = remoteHouseholds.filter(
+                  (h) => h.barangay === activeBarangay && (h.status === 'EMERGENCY' || h.status === 'MODERATE')
+                );
 
-              if (activeIncidents.length > 0) {
-                setNotifications((prev) => {
-                  const updated = [...prev];
-                  activeIncidents.forEach((h) => {
-                    const hasAlert = updated.some(
-                      (n) => n.householdId === h.id || (n.householdName && n.householdName === h.headOfFamily)
-                    );
-                    if (!hasAlert) {
-                      const isEmergency = h.status === 'EMERGENCY';
-                      const dynamicTitle = isEmergency
-                        ? `🚨 NEED EVACUATE Alert: ${h.headOfFamily}`
-                        : `🏢 EVACUATED Status: ${h.headOfFamily}`;
-                      const dynamicNote =
-                        h.statusNote ||
-                        (isEmergency ? 'Urgent evacuation assistance requested' : 'Evacuated to shelter / safe zone');
-                      const dynamicMsg = `${h.headOfFamily} (${h.purok}, Brgy. ${h.barangay}): "${dynamicNote}"`;
+                if (activeIncidents.length > 0) {
+                  setNotifications((prev) => {
+                    const updated = [...prev];
+                    activeIncidents.forEach((h) => {
+                      const hasAlert = updated.some(
+                        (n) => n.householdId === h.id || (n.householdName && n.householdName === h.headOfFamily)
+                      );
+                      if (!hasAlert) {
+                        const isEmergency = h.status === 'EMERGENCY';
+                        const dynamicTitle = isEmergency
+                          ? `🚨 NEED EVACUATE Alert: ${h.headOfFamily}`
+                          : `🏢 EVACUATED Status: ${h.headOfFamily}`;
+                        const dynamicNote =
+                          h.statusNote ||
+                          (isEmergency ? 'Urgent evacuation assistance requested' : 'Evacuated to shelter / safe zone');
+                        const dynamicMsg = `${h.headOfFamily} (${h.purok}, Brgy. ${h.barangay}): "${dynamicNote}"`;
 
-                      updated.unshift({
-                        id: `notif-dyn-${h.id}`,
-                        title: dynamicTitle,
-                        message: dynamicMsg,
-                        barangay: h.barangay,
-                        type: isEmergency ? 'emergency' : 'moderate',
-                        timestamp: h.lastStatusUpdate || new Date().toISOString(),
-                        read: false,
-                        householdId: h.id,
-                        householdName: h.headOfFamily,
-                      });
-                    }
+                        updated.unshift({
+                          id: `notif-dyn-${h.id}`,
+                          title: dynamicTitle,
+                          message: dynamicMsg,
+                          barangay: h.barangay,
+                          type: isEmergency ? 'emergency' : 'moderate',
+                          timestamp: h.lastStatusUpdate || new Date().toISOString(),
+                          read: false,
+                          householdId: h.id,
+                          householdName: h.headOfFamily,
+                        });
+                      }
+                    });
+                    return updated;
+                  });
+                }
+              }
+            } catch (err) {
+              if (err instanceof Error && err.message === 'UNAUTHORIZED') {
+                handleOfficialLogoutRef.current(false);
+                return;
+              }
+              console.warn('Failed to fetch remote households:', err);
+            }
+
+            // Fetch latest evacuation centers strictly scoped to active barangay jurisdiction
+            try {
+              const remoteCenters = await laravelApi.getEvacuationCenters(activeBarangay);
+              if (Array.isArray(remoteCenters)) {
+                setCenters(remoteCenters);
+              }
+            } catch (err) {
+              console.warn('Failed to fetch remote centers:', err);
+            }
+
+            // Fetch relief records strictly scoped to active barangay jurisdiction
+            try {
+              const remoteRelief = await laravelApi.getReliefDistributions(activeBarangay);
+              if (Array.isArray(remoteRelief)) {
+                setReliefRecords(remoteRelief);
+              }
+            } catch (err) {
+              console.warn('Failed to fetch remote relief:', err);
+            }
+
+            // Fetch activity logs strictly scoped to active barangay jurisdiction
+            try {
+              const remoteLogs = await laravelApi.getActivityLogs(activeBarangay);
+              if (Array.isArray(remoteLogs)) {
+                setAuditLogs(remoteLogs);
+              }
+            } catch (err) {
+              console.warn('Failed to fetch remote logs:', err);
+            }
+
+            // Fetch registered officials for active barangay
+            try {
+              const remoteOfficials = await laravelApi.getOfficials(activeBarangay);
+              if (Array.isArray(remoteOfficials) && remoteOfficials.length > 0) {
+                setOfficialAccounts((prev) => {
+                  const updated = { ...prev };
+                  remoteOfficials.forEach((acc) => {
+                    const key = `acc_${acc.username.toLowerCase().replace(/[^a-z0-9]/g, '_')}`;
+                    updated[key] = acc;
+                    if (acc.barangay === 'Buang' && !updated.Buang) updated.Buang = acc;
+                    if (acc.barangay === 'Nagsipit' && !updated.Nagsipit) updated.Nagsipit = acc;
                   });
                   return updated;
                 });
               }
+            } catch (err) {
+              console.warn('Failed to fetch remote officials:', err);
+            }
+
+            // Fetch registered household resident accounts for active barangay
+            try {
+              const remoteHouseholdAccounts = await laravelApi.getHouseholdAccounts(activeBarangay);
+              if (Array.isArray(remoteHouseholdAccounts)) {
+                setHouseholdAccounts(remoteHouseholdAccounts);
+              }
+            } catch (err) {
+              console.warn('Failed to fetch remote household accounts:', err);
+            }
+
+            // Fetch barangay configurations from PostgreSQL
+            try {
+              const remoteConfigs = await laravelApi.getBarangayConfigs();
+              if (remoteConfigs && typeof remoteConfigs === 'object' && Object.keys(remoteConfigs).length > 0) {
+                setBarangayConfigs((prev) => ({
+                  ...prev,
+                  ...remoteConfigs,
+                }));
+              }
+            } catch (err) {
+              console.warn('Failed to fetch remote barangay configs:', err);
+            }
+
+            if (!silent) {
+              addNotification(
+                '🔗 Backend Database Synced',
+                `Connected to PostgreSQL (Supabase). Master records for Barangay ${activeBarangay} synchronized.`,
+                activeBarangay,
+                'info'
+              );
+            }
+          } else {
+            setBackendStatus('offline');
+            setBackendInfo(health);
+          }
+        } else if (isResident) {
+          // Resident session: fetch ONLY the resident's own household, barangay evacuation centers, and configs
+          try {
+            const remoteHouseholds = await laravelApi.getHouseholds();
+            if (Array.isArray(remoteHouseholds)) {
+              setHouseholds(remoteHouseholds);
+              if (remoteHouseholds[0]?.barangay) {
+                setCurrentBarangay(remoteHouseholds[0].barangay);
+              }
             }
           } catch (err) {
-            console.warn('Failed to fetch remote households:', err);
+            if (err instanceof Error && err.message === 'UNAUTHORIZED') {
+              handleResidentLogoutRef.current(false);
+              return;
+            }
+            console.warn('Failed to fetch resident household:', err);
           }
 
-          // Fetch latest evacuation centers strictly scoped to active barangay jurisdiction
           try {
             const remoteCenters = await laravelApi.getEvacuationCenters(activeBarangay);
             if (Array.isArray(remoteCenters)) {
@@ -634,56 +760,6 @@ export default function App() {
             console.warn('Failed to fetch remote centers:', err);
           }
 
-          // Fetch relief records strictly scoped to active barangay jurisdiction
-          try {
-            const remoteRelief = await laravelApi.getReliefDistributions(activeBarangay);
-            if (Array.isArray(remoteRelief)) {
-              setReliefRecords(remoteRelief);
-            }
-          } catch (err) {
-            console.warn('Failed to fetch remote relief:', err);
-          }
-
-          // Fetch activity logs strictly scoped to active barangay jurisdiction
-          try {
-            const remoteLogs = await laravelApi.getActivityLogs(activeBarangay);
-            if (Array.isArray(remoteLogs)) {
-              setAuditLogs(remoteLogs);
-            }
-          } catch (err) {
-            console.warn('Failed to fetch remote logs:', err);
-          }
-
-          // Fetch registered officials for active barangay
-          try {
-            const remoteOfficials = await laravelApi.getOfficials(activeBarangay);
-            if (Array.isArray(remoteOfficials) && remoteOfficials.length > 0) {
-              setOfficialAccounts((prev) => {
-                const updated = { ...prev };
-                remoteOfficials.forEach((acc) => {
-                  const key = `acc_${acc.username.toLowerCase().replace(/[^a-z0-9]/g, '_')}`;
-                  updated[key] = acc;
-                  if (acc.barangay === 'Buang' && !updated.Buang) updated.Buang = acc;
-                  if (acc.barangay === 'Nagsipit' && !updated.Nagsipit) updated.Nagsipit = acc;
-                });
-                return updated;
-              });
-            }
-          } catch (err) {
-            console.warn('Failed to fetch remote officials:', err);
-          }
-
-          // Fetch registered household resident accounts for active barangay
-          try {
-            const remoteHouseholdAccounts = await laravelApi.getHouseholdAccounts(activeBarangay);
-            if (Array.isArray(remoteHouseholdAccounts)) {
-              setHouseholdAccounts(remoteHouseholdAccounts);
-            }
-          } catch (err) {
-            console.warn('Failed to fetch remote household accounts:', err);
-          }
-
-          // Fetch barangay configurations from PostgreSQL
           try {
             const remoteConfigs = await laravelApi.getBarangayConfigs();
             if (remoteConfigs && typeof remoteConfigs === 'object' && Object.keys(remoteConfigs).length > 0) {
@@ -695,18 +771,6 @@ export default function App() {
           } catch (err) {
             console.warn('Failed to fetch remote barangay configs:', err);
           }
-
-          if (!silent) {
-            addNotification(
-              '🔗 Backend Database Synced',
-              `Connected to PostgreSQL (Supabase). Master records for Barangay ${activeBarangay} synchronized.`,
-              activeBarangay,
-              'info'
-            );
-          }
-        } else {
-          setBackendStatus('offline');
-          setBackendInfo(health);
         }
       } catch (err) {
         console.warn('Backend sync failed, running in offline cache mode:', err);
@@ -719,10 +783,11 @@ export default function App() {
     [addNotification, currentBarangay]
   );
 
-  // Synchronize on initial mount and whenever active barangay jurisdiction changes
+  // Synchronize ONLY after official or resident authentication, and whenever active barangay changes
   useEffect(() => {
+    if (!isOfficialLoggedIn && !isResidentLoggedIn) return;
     syncWithBackend(true, currentBarangay);
-  }, [currentBarangay, syncWithBackend]);
+  }, [isOfficialLoggedIn, isResidentLoggedIn, currentBarangay, syncWithBackend]);
 
   // Handler for applying real-time status synchronization from resident actions across tabs / devices
   const applyHouseholdStatusSync = useCallback(
@@ -747,10 +812,10 @@ export default function App() {
           note !== undefined
             ? note
             : status === 'SAFE'
-            ? 'Safe at home • All clear'
-            : status === 'EMERGENCY'
-            ? 'Urgent evacuation assistance requested'
-            : 'Evacuated to shelter / safe zone';
+              ? 'Safe at home • All clear'
+              : status === 'EMERGENCY'
+                ? 'Urgent evacuation assistance requested'
+                : 'Evacuated to shelter / safe zone';
 
         const updated: Household = {
           ...target,
@@ -781,10 +846,10 @@ export default function App() {
           note !== undefined
             ? note
             : status === 'SAFE'
-            ? 'Safe at home • All clear'
-            : status === 'EMERGENCY'
-            ? 'Urgent evacuation assistance requested'
-            : 'Evacuated to shelter / safe zone';
+              ? 'Safe at home • All clear'
+              : status === 'EMERGENCY'
+                ? 'Urgent evacuation assistance requested'
+                : 'Evacuated to shelter / safe zone';
 
         const msg = `${target.headOfFamily} (${target.purok}, Brgy. ${target.barangay}): "${effectiveNote}"`;
 
@@ -899,6 +964,7 @@ export default function App() {
   // Periodic background polling to sync live resident statuses from the PostgreSQL database
   useEffect(() => {
     if (currentView !== 'barangay-dashboard' && currentView !== 'household-dashboard') return;
+    if (!isOfficialLoggedIn && !isResidentLoggedIn) return;
 
     const interval = setInterval(async () => {
       if (isSyncingRef.current) return;
@@ -947,8 +1013,8 @@ export default function App() {
                 remoteH.status === 'EMERGENCY'
                   ? `🚨 NEED EVACUATE Alert: ${remoteH.headOfFamily}`
                   : remoteH.status === 'MODERATE'
-                  ? `🏢 EVACUATED Status: ${remoteH.headOfFamily}`
-                  : `✅ Safe at Home Status: ${remoteH.headOfFamily}`;
+                    ? `🏢 EVACUATED Status: ${remoteH.headOfFamily}`
+                    : `✅ Safe at Home Status: ${remoteH.headOfFamily}`;
 
               const typeMap = {
                 EMERGENCY: 'emergency' as const,
@@ -1016,15 +1082,46 @@ export default function App() {
   // Official Logout Handler
   const handleOfficialLogout = useCallback(
     (isAutoLogout = false) => {
+      if (isAutoLogout) {
+        addAuditLog({
+          actionType: 'LOGOUT',
+          actorName: currentOfficial.officialName || 'Barangay Official',
+          actorRole: currentOfficial.position || 'Official',
+          barangay: currentBarangay,
+          target: 'Official Command Session',
+          details: `Official session automatically logged out after 15 minutes of system inactivity.`,
+        });
+      }
+
       isOfficialLoggedInRef.current = false;
       setIsOfficialLoggedIn(false);
+      laravelApi.logout().catch(() => { });
+
       try {
         sessionStorage.removeItem('brgy_official_session_active');
         sessionStorage.removeItem('brgy_official_session_account');
         sessionStorage.removeItem('brgy_last_active_time');
+        sessionStorage.removeItem('brgy_drrm_dynamic_notifications');
       } catch {
         // ignore
       }
+
+      // Purge all sensitive operational state from memory
+      setHouseholds([]);
+      setCenters([]);
+      setReliefRecords([]);
+      setAuditLogs([]);
+      setOfficialAccounts({});
+      setHouseholdAccounts([]);
+      setNotifications([]);
+      setCurrentOfficial({
+        username: '',
+        passwordHash: '',
+        barangay: 'Buang',
+        officialName: '',
+        position: '',
+        phone: '',
+      });
       setRedirectAfterLogin(null);
       setShowAccountsModal(false);
       setShowCreateAccountModal(false);
@@ -1041,25 +1138,9 @@ export default function App() {
         setAuthSecurityNotice(
           '⏱️ Session Expired: You were automatically logged out due to 15 minutes of inactivity to protect official data.'
         );
-        addAuditLog({
-          actionType: 'LOGOUT',
-          actorName: currentOfficial.officialName || 'Barangay Official',
-          actorRole: currentOfficial.position || 'Official',
-          barangay: currentBarangay,
-          target: 'Official Command Session',
-          details: `Official session automatically logged out after 15 minutes of system inactivity.`,
-        });
         if (soundEnabled) playNotificationSound('moderate');
       } else {
         setAuthSecurityNotice(null);
-        addAuditLog({
-          actionType: 'LOGOUT',
-          actorName: currentOfficial.officialName,
-          actorRole: currentOfficial.position,
-          barangay: currentBarangay,
-          target: 'Official Command Session',
-          details: `Official logged out of Barangay ${currentBarangay} console.`,
-        });
       }
       navigateTo('official-login');
     },
@@ -1070,15 +1151,28 @@ export default function App() {
   const handleResidentLogout = useCallback((_isAutoLogout = false) => {
     isResidentLoggedInRef.current = false;
     setIsResidentLoggedIn(false);
+    laravelApi.logout().catch(() => { });
     try {
       sessionStorage.removeItem('brgy_resident_session_active');
       sessionStorage.removeItem('brgy_resident_session_id');
       sessionStorage.removeItem('brgy_last_active_time');
+      sessionStorage.removeItem('brgy_drrm_dynamic_notifications');
     } catch {
       // ignore
     }
+    setHouseholds([]);
+    setCenters([]);
+    setReliefRecords([]);
+    setAuditLogs([]);
+    setOfficialAccounts({});
+    setHouseholdAccounts([]);
+    setNotifications([]);
+    setActiveHouseholdId('');
     navigateTo('resident-login');
   }, []);
+
+  handleOfficialLogoutRef.current = handleOfficialLogout;
+  handleResidentLogoutRef.current = handleResidentLogout;
 
   // 15-minute system inactivity auto-logout (15 minutes = 900,000 ms)
   const INACTIVITY_TIMEOUT_MS = 15 * 60 * 1000;
@@ -1172,54 +1266,30 @@ export default function App() {
     };
   }, [isOfficialLoggedIn, isResidentLoggedIn, handleOfficialLogout, handleResidentLogout]);
 
-  // Handlers for Password Reset via Security Questions
-  const handleResetOfficialPassword = (username: string, newPassword: string) => {
-    const cleanUser = username.trim().toLowerCase();
-    const accountEntry = (Object.entries(officialAccounts) as [string, OfficialAccount][]).find(
-      ([_, acc]) =>
-        acc.username.toLowerCase() === cleanUser ||
-        acc.barangay.toLowerCase() === cleanUser ||
-        cleanUser.includes(acc.barangay.toLowerCase())
-    );
-    const account: OfficialAccount = accountEntry
-      ? accountEntry[1]
+  // Handlers for Password Reset via Gmail OTP
+  const handleResetOfficialPassword = (username: string, _newPassword: string, resolvedOfficial?: OfficialAccount) => {
+    const account: OfficialAccount = resolvedOfficial
+      ? { ...resolvedOfficial, passwordHash: '' }
       : {
-          username: username.trim(),
-          passwordHash: '',
-          barangay: currentBarangay,
-          officialName: 'Barangay Official',
-          position: 'DRRM Officer',
-          phone: '',
-        };
+        username: username.trim(),
+        passwordHash: '',
+        barangay: currentBarangay,
+        officialName: 'Barangay Official',
+        position: 'DRRM Officer',
+        phone: '',
+      };
 
-    const brgyKey = accountEntry ? accountEntry[0] : `acc_${cleanUser.replace(/[^a-z0-9]/g, '_')}`;
-    const updatedAccount: OfficialAccount = {
-      ...account,
-      passwordHash: newPassword,
-    };
-
-    const updatedAccounts: Record<string, OfficialAccount> = {
-      ...officialAccounts,
-      [brgyKey]: updatedAccount,
-    };
-
-    setOfficialAccounts(updatedAccounts);
-    try {
-      // Updated official accounts persisted via backend; no localStorage sync.
-    } catch (e) {
-      console.warn('Storage save error:', e);
-    }
-
-    // Immediately grant console access
+    // Immediately grant console access with Sanctum token issued by backend
     isOfficialLoggedInRef.current = true;
     setIsOfficialLoggedIn(true);
     try {
       sessionStorage.setItem('brgy_official_session_active', 'true');
-      sessionStorage.setItem('brgy_official_session_account', JSON.stringify(updatedAccount));
+      sessionStorage.setItem('brgy_official_session_account', JSON.stringify(account));
+      sessionStorage.setItem('brgy_last_active_time', Date.now().toString());
     } catch (e) {
       console.warn('Session save error:', e);
     }
-    setCurrentOfficial(updatedAccount);
+    setCurrentOfficial(account);
     setCurrentBarangay(account.barangay);
     setAuthSecurityNotice(null);
 
@@ -1249,7 +1319,7 @@ export default function App() {
     if (soundEnabled) playNotificationSound('info');
   };
 
-    // Create new official account for current barangay
+  // Create new official account for current barangay
   const handleCreateOfficialAccount = (newAccount: OfficialAccount) => {
     const primaryHeadUsername = (officialAccounts[currentBarangay]?.username || '').toLowerCase();
     const isCurrentOfficialPrimary =
@@ -1460,28 +1530,24 @@ export default function App() {
   };
 
   // Handlers for Household Portal
-  const handleHouseholdLogin = (householdId: string) => {
+  const handleHouseholdLogin = (householdId: string, householdObj?: Household | null) => {
     setActiveHouseholdId(householdId);
     try {
       sessionStorage.setItem('brgy_resident_session_active', 'true');
       sessionStorage.setItem('brgy_resident_session_id', householdId);
+      sessionStorage.setItem('brgy_last_active_time', Date.now().toString());
     } catch (e) {
       console.warn('Resident session save error:', e);
     }
-    const hh = households.find((h) => h.id === householdId);
+    const hh = householdObj || households.find((h) => h.id === householdId);
+    if (householdObj) {
+      setHouseholds([householdObj]);
+    }
     if (hh) {
       setCurrentBarangay(hh.barangay);
-      isResidentLoggedInRef.current = true;
-      setIsResidentLoggedIn(true);
-      addAuditLog({
-        actionType: 'LOGIN',
-        actorName: hh.headOfFamily,
-        actorRole: 'Resident / Household Head',
-        barangay: hh.barangay,
-        target: `Household #${hh.id}`,
-        details: `Resident logged in to Citizen Emergency Status Portal from ${hh.purok}.`,
-      });
     }
+    isResidentLoggedInRef.current = true;
+    setIsResidentLoggedIn(true);
     navigateTo('household-dashboard');
     if (soundEnabled) playNotificationSound('info');
   };
@@ -1498,10 +1564,10 @@ export default function App() {
       note !== undefined
         ? note
         : status === 'SAFE'
-        ? 'Safe at home • All clear'
-        : status === 'EMERGENCY'
-        ? 'Urgent evacuation assistance requested'
-        : 'Evacuated to shelter / safe zone';
+          ? 'Safe at home • All clear'
+          : status === 'EMERGENCY'
+            ? 'Urgent evacuation assistance requested'
+            : 'Evacuated to shelter / safe zone';
 
     setHouseholds((prev) => {
       const target = prev.find((h) => h.id === householdId);
@@ -1873,9 +1939,9 @@ export default function App() {
       setSelectedDetailsHousehold((prev) =>
         prev
           ? {
-              ...prev,
-              verificationStatus: prev.verificationStatus === 'Verified' ? 'Pending' : 'Verified',
-            }
+            ...prev,
+            verificationStatus: prev.verificationStatus === 'Verified' ? 'Pending' : 'Verified',
+          }
           : null
       );
     }
@@ -1931,12 +1997,12 @@ export default function App() {
           h.barangay === householdData.barangay &&
           h.headOfFamily.trim().toLowerCase() === householdData.headOfFamily.trim().toLowerCase() &&
           (h.contactNumber.trim() === householdData.contactNumber.trim() ||
-           h.completeAddress.trim().toLowerCase() === householdData.completeAddress.trim().toLowerCase())
+            h.completeAddress.trim().toLowerCase() === householdData.completeAddress.trim().toLowerCase())
       );
       if (isDuplicate) {
         updatedList = households.map((h) =>
           h.barangay === householdData.barangay &&
-          h.headOfFamily.trim().toLowerCase() === householdData.headOfFamily.trim().toLowerCase()
+            h.headOfFamily.trim().toLowerCase() === householdData.headOfFamily.trim().toLowerCase()
             ? { ...householdData, id: h.id }
             : h
         );
@@ -1949,15 +2015,15 @@ export default function App() {
       householdData.status === 'EMERGENCY'
         ? 'emergency'
         : householdData.status === 'MODERATE'
-        ? 'moderate'
-        : 'safe';
+          ? 'moderate'
+          : 'safe';
 
     const notifTitle =
       householdData.status === 'EMERGENCY'
         ? `🚨 EMERGENCY EVACUATION: ${householdData.headOfFamily}`
         : householdData.status === 'MODERATE'
-        ? `⚠️ MODERATE ALERT REPORT: ${householdData.headOfFamily}`
-        : `🏠 New Household Registered: ${householdData.headOfFamily}`;
+          ? `⚠️ MODERATE ALERT REPORT: ${householdData.headOfFamily}`
+          : `🏠 New Household Registered: ${householdData.headOfFamily}`;
 
     addNotification(
       notifTitle,
@@ -2228,7 +2294,6 @@ export default function App() {
         {currentView === 'reset-password' && (
           <ResetPasswordView
             initialUsername={recoveryUsername}
-            officialAccounts={officialAccounts}
             onResetSuccess={handleResetOfficialPassword}
             onBackToLogin={() => navigateTo('official-login')}
           />
@@ -2256,7 +2321,9 @@ export default function App() {
               onToggleDarkMode={() => setIsDarkMode((prev) => !prev)}
               onSwitchBarangay={(brgy) => {
                 setCurrentBarangay(brgy);
-                setCurrentOfficial(officialAccounts[brgy]);
+                if (officialAccounts[brgy]) {
+                  setCurrentOfficial(officialAccounts[brgy]);
+                }
               }}
               onUpdateHouseholdStatus={handleUpdateHouseholdStatus}
               onAssignCenter={handleAssignCenter}
@@ -2306,7 +2373,6 @@ export default function App() {
           ) : (
             <OfficialLoginForm
               initialBarangay={currentBarangay}
-              officialAccounts={officialAccounts}
               onLoginOfficial={handleOfficialLogin}
               securityNotice={authSecurityNotice}
               isDarkMode={isDarkMode}
@@ -2328,7 +2394,6 @@ export default function App() {
         {currentView === 'official-login' && (
           <OfficialLoginForm
             initialBarangay={currentBarangay}
-            officialAccounts={officialAccounts}
             onLoginOfficial={handleOfficialLogin}
             securityNotice={authSecurityNotice}
             isDarkMode={isDarkMode}
@@ -2348,7 +2413,6 @@ export default function App() {
 
         {(currentView === 'resident-login' || currentView === 'login') && (
           <ResidentLoginForm
-            householdAccounts={householdAccounts}
             onLoginHousehold={handleHouseholdLogin}
             isDarkMode={isDarkMode}
             onToggleDarkMode={() => setIsDarkMode((prev) => !prev)}
@@ -2415,7 +2479,6 @@ export default function App() {
           !isOfficialLoggedIn ? (
             <OfficialLoginForm
               initialBarangay={currentBarangay}
-              officialAccounts={officialAccounts}
               onLoginOfficial={handleOfficialLogin}
               securityNotice={
                 authSecurityNotice ||
@@ -2509,7 +2572,7 @@ export default function App() {
           }}
           onOpenCreateAccount={
             currentOfficial.position.toLowerCase().includes('punong barangay') ||
-            currentOfficial.position.toLowerCase().includes('chief')
+              currentOfficial.position.toLowerCase().includes('chief')
               ? () => setShowCreateAccountModal(true)
               : undefined
           }

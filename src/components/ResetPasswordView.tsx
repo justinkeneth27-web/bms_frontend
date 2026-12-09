@@ -20,14 +20,12 @@ import {
 
 interface ResetPasswordViewProps {
   initialUsername?: string;
-  officialAccounts?: Record<string, OfficialAccount>;
-  onResetSuccess: (username: string, newPassword: string) => void;
+  onResetSuccess: (username: string, newPassword: string, official?: OfficialAccount) => void;
   onBackToLogin: () => void;
 }
 
 export const ResetPasswordView: React.FC<ResetPasswordViewProps> = ({
   initialUsername = '',
-  officialAccounts = {},
   onResetSuccess,
   onBackToLogin,
 }) => {
@@ -35,13 +33,12 @@ export const ResetPasswordView: React.FC<ResetPasswordViewProps> = ({
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [username, setUsername] = useState(initialUsername);
   const [barangay, setBarangay] = useState<BarangayName | ''>('');
-  const [officialName, setOfficialName] = useState<string>('Hon. Rolando M. Santos');
-  const [position, setPosition] = useState<string>('Punong Barangay / DRRM Chief');
+  const [officialName, setOfficialName] = useState<string>('Barangay Official');
+  const [position, setPosition] = useState<string>('DRRM Officer');
 
   // Email recovery & OTP state
   const [emailInput, setEmailInput] = useState('');
   const [confirmEmailInput, setConfirmEmailInput] = useState('');
-  const [expectedEmail, setExpectedEmail] = useState('');
   const [maskedEmail, setMaskedEmail] = useState('');
   const [otpCode, setOtpCode] = useState('');
   const [otpSent, setOtpSent] = useState(false);
@@ -56,8 +53,8 @@ export const ResetPasswordView: React.FC<ResetPasswordViewProps> = ({
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Formatted username display (e.g. "@Buangadmin.gov")
-  const rawUser = username.trim() || 'Buangadmin.gov';
+  // Formatted username display
+  const rawUser = username.trim();
   const formattedUsername = rawUser.startsWith('@') ? rawUser.slice(1) : rawUser;
 
   // Auto-lookup if initialUsername was provided
@@ -71,34 +68,12 @@ export const ResetPasswordView: React.FC<ResetPasswordViewProps> = ({
     setIsLoading(true);
     setError(null);
 
-    const cleanUname = uname.trim().toLowerCase();
-    const cleanNoDots = cleanUname.replace(/\./g, '');
-    const matchedLocal = Object.values(officialAccounts || {}).find((a) => {
-      const u = a.username.toLowerCase();
-      return u === cleanUname || u.replace(/\./g, '') === cleanNoDots;
-    });
-
     try {
       const res = await laravelApi.lookupOfficial(uname);
       if (res) {
         setBarangay(res.barangay);
-        const resolvedName =
-          res.officialName ||
-          matchedLocal?.officialName ||
-          (res.barangay === 'Buang' ? 'Hon. Jose Hernandez' : 'Hon. Cynthia P. Ramos');
-        const resolvedPos = res.position || matchedLocal?.position || 'Punong Barangay / DRRM Chief';
-        setOfficialName(resolvedName);
-        setPosition(resolvedPos);
-
-        const resolvedEmail =
-          matchedLocal?.email ||
-          res.email ||
-          (res.barangay === 'Buang'
-            ? 'buangg2026@gmail.com'
-            : res.barangay === 'Nagsipit'
-            ? 'nagsipit2026@gmail.com'
-            : '');
-        setExpectedEmail(resolvedEmail);
+        setOfficialName(res.officialName || 'Barangay Official');
+        setPosition(res.position || 'DRRM Officer');
         setMaskedEmail(res.emailMasked || '');
         setEmailInput('');
         setConfirmEmailInput('');
@@ -107,48 +82,6 @@ export const ResetPasswordView: React.FC<ResetPasswordViewProps> = ({
         setStep(2);
       }
     } catch (err: unknown) {
-      if (matchedLocal) {
-        setBarangay(matchedLocal.barangay);
-        setOfficialName(matchedLocal.officialName);
-        setPosition(matchedLocal.position);
-        setExpectedEmail(
-          matchedLocal.email ||
-          (matchedLocal.barangay === 'Buang' ? 'buangg2026@gmail.com' : 'nagsipit2026@gmail.com')
-        );
-        setMaskedEmail('');
-        setEmailInput('');
-        setConfirmEmailInput('');
-        setOtpCode('');
-        setOtpSent(false);
-        setStep(2);
-        return;
-      }
-      const lower = uname.toLowerCase();
-      if (lower.includes('buang')) {
-        setBarangay('Buang');
-        setOfficialName('Hon. Jose Hernandez');
-        setPosition('Punong Barangay / DRRM Chief');
-        setExpectedEmail('buangg2026@gmail.com');
-        setMaskedEmail('b********6@gmail.com');
-        setEmailInput('');
-        setConfirmEmailInput('');
-        setOtpCode('');
-        setOtpSent(false);
-        setStep(2);
-        return;
-      } else if (lower.includes('nagsipit')) {
-        setBarangay('Nagsipit');
-        setOfficialName('Hon. Cynthia P. Ramos');
-        setPosition('Punong Barangay / DRRM Chief');
-        setExpectedEmail('nagsipit2026@gmail.com');
-        setMaskedEmail('n**********6@gmail.com');
-        setEmailInput('');
-        setConfirmEmailInput('');
-        setOtpCode('');
-        setOtpSent(false);
-        setStep(2);
-        return;
-      }
       const msg = err instanceof Error ? err.message : 'Official account not found';
       setError(msg);
     } finally {
@@ -195,18 +128,11 @@ export const ResetPasswordView: React.FC<ResetPasswordViewProps> = ({
       return;
     }
 
-    // Enforce that only what is defined in the official Gmail address will work
-    const cleanExpected = (expectedEmail || '').trim().toLowerCase();
-    if (cleanExpected && email !== cleanExpected) {
-      setError('The Gmail address entered does not match the official recovery Gmail address defined for this account.');
-      return;
-    }
-
     setIsLoading(true);
 
     try {
       const res = await laravelApi.sendResetOtp({
-        username: username.trim() || 'Buangadmin.gov',
+        username: username.trim(),
         email: email,
         linkEmail: false,
       });
@@ -215,7 +141,7 @@ export const ResetPasswordView: React.FC<ResetPasswordViewProps> = ({
       const deliveryEmail = res.email || email;
       setEmailInput(deliveryEmail);
       setOtpNotice(
-        `A 6-digit OTP verification code has been sent to ${deliveryEmail}. Please check your Gmail inbox and enter the code below.`
+        `A 6-digit OTP verification code has been sent to ${res.email_masked || deliveryEmail}. Please check your Gmail inbox and enter the code below.`
       );
     } catch (err: unknown) {
       setOtpNotice(null);
@@ -240,7 +166,7 @@ export const ResetPasswordView: React.FC<ResetPasswordViewProps> = ({
     setIsLoading(true);
     try {
       await laravelApi.verifyResetOtp({
-        username: username.trim() || 'Buangadmin.gov',
+        username: username.trim(),
         otp: otpCode.trim(),
       });
 
@@ -274,13 +200,25 @@ export const ResetPasswordView: React.FC<ResetPasswordViewProps> = ({
 
     setIsLoading(true);
     try {
-      await laravelApi.resetPasswordWithOtp({
-        username: username.trim() || 'Buangadmin.gov',
+      const res = await laravelApi.resetPasswordWithOtp({
+        username: username.trim(),
         otp: otpCode.trim(),
         newPassword: newPassword.trim(),
       });
 
-      onResetSuccess(username.trim() || 'Buangadmin.gov', newPassword.trim());
+      const resolvedOfficial: OfficialAccount | undefined = res?.official
+        ? {
+          username: res.official.username,
+          passwordHash: '',
+          barangay: res.official.barangay,
+          officialName: res.official.officialName,
+          position: res.official.position,
+          phone: res.official.phone || '',
+          email: res.official.email || '',
+        }
+        : undefined;
+
+      onResetSuccess(username.trim(), newPassword.trim(), resolvedOfficial);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Password reset failed';
       setError(msg);
@@ -351,7 +289,7 @@ export const ResetPasswordView: React.FC<ResetPasswordViewProps> = ({
                       setUsername(e.target.value);
                       setError(null);
                     }}
-                    placeholder="e.g. Buangadmin.gov"
+                    placeholder="Enter your official username"
                     required
                     autoFocus
                     disabled={isLoading}
