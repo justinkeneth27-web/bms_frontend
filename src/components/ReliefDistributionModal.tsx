@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
-import { BarangayName, Household, ReliefDistribution } from '../types';
+import { BarangayName, EvacuationCenter, Household, ReliefDistribution } from '../types';
 import { Package, Plus, X, Calendar, User, CheckCircle, ArrowLeft } from 'lucide-react';
 
 interface ReliefDistributionModalProps {
   barangay: BarangayName;
   households: Household[];
+  centers?: EvacuationCenter[];
   reliefRecords: ReliefDistribution[];
   onAddRelief: (relief: ReliefDistribution) => void;
   onClose: () => void;
@@ -14,6 +15,7 @@ interface ReliefDistributionModalProps {
 export const ReliefDistributionModal: React.FC<ReliefDistributionModalProps> = ({
   barangay,
   households,
+  centers = [],
   reliefRecords,
   onAddRelief,
   onClose,
@@ -25,11 +27,22 @@ export const ReliefDistributionModal: React.FC<ReliefDistributionModalProps> = (
   );
   const [item, setItem] = useState('Family Food Pack (Rice, Canned Goods, Water)');
   const [qty, setQty] = useState('1 Box (10kg Rice + 8 Canned Goods)');
-  const [location, setLocation] = useState('Barangay Hall Evacuation Center');
   const [officerName, setOfficerName] = useState(
     barangay === 'Buang' ? 'Hon. Rolando M. Santos' : 'Hon. Cynthia P. Ramos'
   );
   const [notes, setNotes] = useState('');
+
+  const selectedHousehold = households.find((h) => h.id === selectedHouseholdId);
+  const assignedCenter = selectedHousehold?.evacuationCenterId
+    ? centers.find((c) => c.id === selectedHousehold.evacuationCenterId)
+    : undefined;
+  const location = selectedHousehold
+    ? assignedCenter
+      ? `${assignedCenter.name} (${assignedCenter.purok})`
+      : selectedHousehold.evacuationCenterId
+        ? 'Assigned Evacuation Center'
+        : `House / Residence (${selectedHousehold.purok}, Brgy. ${selectedHousehold.barangay})`
+    : `Barangay ${barangay} DRRM Desk`;
 
   const currentRecords = reliefRecords.filter((r) => r.barangay === barangay);
 
@@ -140,11 +153,19 @@ export const ReliefDistributionModal: React.FC<ReliefDistributionModalProps> = (
                     onChange={(e) => setSelectedHouseholdId(e.target.value)}
                     className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-bold text-slate-800"
                   >
-                    {households.map((h) => (
-                      <option key={h.id} value={h.id}>
-                        {h.headOfFamily} ({h.purok} - {h.numberOfMembers} Members) - [{h.status}]
-                      </option>
-                    ))}
+                    {households.map((h) => {
+                      const statusLabel =
+                        h.status === 'EMERGENCY'
+                          ? 'MUST EVACUATE'
+                          : h.status === 'MODERATE' || Boolean(h.evacuationCenterId)
+                            ? 'EVACUATED'
+                            : 'SAFE';
+                      return (
+                        <option key={h.id} value={h.id}>
+                          {h.headOfFamily} ({h.purok} - {h.numberOfMembers} Members) - [{statusLabel}]
+                        </option>
+                      );
+                    })}
                   </select>
                 </div>
 
@@ -181,10 +202,11 @@ export const ReliefDistributionModal: React.FC<ReliefDistributionModalProps> = (
                   </label>
                   <input
                     type="text"
+                    readOnly
+                    disabled
                     value={location}
-                    onChange={(e) => setLocation(e.target.value)}
-                    placeholder="e.g. Barangay Hall / Door-to-door"
-                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-medium"
+                    title="Automatically set from the recipient household's assigned evacuation center"
+                    className="w-full px-3 py-2 bg-slate-100 border border-slate-300 rounded-lg text-xs font-semibold text-slate-700 cursor-not-allowed opacity-90"
                   />
                 </div>
 

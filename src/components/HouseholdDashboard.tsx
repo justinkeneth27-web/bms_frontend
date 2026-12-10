@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { AlertStatus, EvacuationCenter, Household } from '../types';
+import { AlertStatus, BarangayConfig, EvacuationCenter, Household } from '../types';
 import { BARANGAY_CONFIG } from '../data/initialData';
 import { InteractiveMap } from './InteractiveMap';
 import {
@@ -19,9 +19,10 @@ import {
 
 interface HouseholdDashboardProps {
   household: Household;
+  barangayConfig?: BarangayConfig;
   assignedCenter?: EvacuationCenter;
   allCenters?: EvacuationCenter[];
-  onUpdateStatus: (householdId: string, status: AlertStatus, note?: string) => void;
+  onUpdateStatus: (householdId: string, status: AlertStatus, note?: string, evacuationCenterId?: string) => void;
   onEditHouseholdInfo?: () => void;
   onSwitchToOfficialLogin?: () => void;
   onLogout: () => void;
@@ -31,6 +32,7 @@ interface HouseholdDashboardProps {
 
 export const HouseholdDashboard: React.FC<HouseholdDashboardProps> = ({
   household,
+  barangayConfig,
   assignedCenter,
   allCenters = [],
   onUpdateStatus,
@@ -42,21 +44,26 @@ export const HouseholdDashboard: React.FC<HouseholdDashboardProps> = ({
   const [statusNote, setStatusNote] = useState<string>(household.statusNote || '');
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
   const [isSyncingStatus, setIsSyncingStatus] = useState<boolean>(false);
+  const [showEvacCenterPicker, setShowEvacCenterPicker] = useState<boolean>(false);
+  const [selectedCenterId, setSelectedCenterId] = useState<string>(household.evacuationCenterId || '');
+
+  const barangayCenters = allCenters.filter((c) => c.barangay === household.barangay);
 
   useEffect(() => {
     setCurrentStatus(household.status);
     if (household.statusNote !== undefined) {
       setStatusNote(household.statusNote);
     }
-  }, [household.status, household.statusNote]);
+    setSelectedCenterId(household.evacuationCenterId || '');
+  }, [household.status, household.statusNote, household.evacuationCenterId]);
 
-  const barangayInfo = BARANGAY_CONFIG[household.barangay];
+  const barangayInfo = barangayConfig || BARANGAY_CONFIG[household.barangay];
 
-  const handleSelectStatus = (newStatus: AlertStatus, defaultNote: string) => {
+  const handleSelectStatus = (newStatus: AlertStatus, defaultNote: string, centerId?: string) => {
     setCurrentStatus(newStatus);
     setIsSyncingStatus(true);
     setStatusNote(defaultNote);
-    onUpdateStatus(household.id, newStatus, defaultNote);
+    onUpdateStatus(household.id, newStatus, defaultNote, centerId);
 
     const labels: Record<AlertStatus, string> = {
       SAFE: 'Safe',
@@ -75,6 +82,18 @@ export const HouseholdDashboard: React.FC<HouseholdDashboardProps> = ({
     setTimeout(() => {
       setFeedbackMessage(null);
     }, 4500);
+  };
+
+  const handleConfirmEvacuatedCenter = (centerId: string) => {
+    const chosen = barangayCenters.find((c) => c.id === centerId);
+    if (!chosen) return;
+    setSelectedCenterId(chosen.id);
+    setShowEvacCenterPicker(false);
+    handleSelectStatus(
+      'MODERATE',
+      `Evacuated to ${chosen.name} (${chosen.purok})`,
+      chosen.id
+    );
   };
 
   const getStatusBadge = (status: AlertStatus) => {
@@ -144,9 +163,9 @@ export const HouseholdDashboard: React.FC<HouseholdDashboardProps> = ({
               <span className="px-2 py-0.5 bg-blue-600 text-white text-[10px] font-bold rounded uppercase">
                 Brgy. {household.barangay}
               </span>
-              <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 bg-emerald-950/80 text-emerald-400 border border-emerald-500/30 text-[10px] font-bold rounded">
+              <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 bg-emerald-950/80 text-emerald-400 border border-emerald-500/30 text-[10px] font-bold rounded uppercase">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                Live Sync Active
+                Live
               </span>
             </div>
             <p className="text-[11px] text-slate-400">
@@ -264,7 +283,11 @@ export const HouseholdDashboard: React.FC<HouseholdDashboardProps> = ({
             <button
               type="button"
               id="btn-status-safe"
-              onClick={() => handleSelectStatus('SAFE', 'Safe at home • No immediate danger')}
+              onClick={() => {
+                setShowEvacCenterPicker(false);
+                setSelectedCenterId('');
+                handleSelectStatus('SAFE', 'Safe at home • No immediate danger', '');
+              }}
               className={`p-4 rounded-xl font-black text-sm border-2 transition flex flex-col items-center justify-center gap-1.5 cursor-pointer text-center ${
                 currentStatus === 'SAFE'
                   ? 'bg-emerald-600 text-white border-emerald-400 shadow-lg shadow-emerald-600/30 ring-2 ring-emerald-400/40'
@@ -280,7 +303,10 @@ export const HouseholdDashboard: React.FC<HouseholdDashboardProps> = ({
             <button
               type="button"
               id="btn-status-evacuate"
-              onClick={() => handleSelectStatus('EMERGENCY', 'Needs immediate evacuation • Send rescue assistance')}
+              onClick={() => {
+                setShowEvacCenterPicker(false);
+                handleSelectStatus('EMERGENCY', 'Needs immediate evacuation • Send rescue assistance');
+              }}
               className={`p-4 rounded-xl font-black text-sm border-2 transition flex flex-col items-center justify-center gap-1.5 cursor-pointer text-center ${
                 currentStatus === 'EMERGENCY'
                   ? 'bg-red-600 text-white border-red-400 shadow-lg shadow-red-600/40 ring-2 ring-red-400/40 animate-pulse'
@@ -296,7 +322,13 @@ export const HouseholdDashboard: React.FC<HouseholdDashboardProps> = ({
             <button
               type="button"
               id="btn-status-evacuated"
-              onClick={() => handleSelectStatus('MODERATE', 'Relocated to evacuation shelter / safe zone')}
+              onClick={() => {
+                if (barangayCenters.length === 0) {
+                  handleSelectStatus('MODERATE', 'Relocated to evacuation shelter / safe zone');
+                } else {
+                  setShowEvacCenterPicker((prev) => !prev);
+                }
+              }}
               className={`p-4 rounded-xl font-black text-sm border-2 transition flex flex-col items-center justify-center gap-1.5 cursor-pointer text-center ${
                 currentStatus === 'MODERATE'
                   ? 'bg-blue-600 text-white border-blue-400 shadow-lg shadow-blue-600/30 ring-2 ring-blue-400/40'
@@ -305,9 +337,61 @@ export const HouseholdDashboard: React.FC<HouseholdDashboardProps> = ({
             >
               <Building className="w-6 h-6 text-blue-300" />
               <span className="uppercase tracking-wider text-base">Evacuated</span>
-              <span className="text-[11px] font-normal opacity-90">Relocated to evacuation shelter / safe zone</span>
+              <span className="text-[11px] font-normal opacity-90">Select evacuation shelter</span>
             </button>
           </div>
+
+          {/* Evacuation Center Dropdown when Resident clicks Evacuated */}
+          {showEvacCenterPicker && barangayCenters.length > 0 && (
+            <div className="p-4 rounded-xl bg-slate-900 border border-blue-500/50 space-y-3 animate-fadeIn">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-bold text-blue-300 uppercase tracking-wide">
+                  <Building className="w-4 h-4 text-blue-400 shrink-0" />
+                  <span>Select Your Evacuation Center (Barangay {household.barangay})</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowEvacCenterPicker(false)}
+                  className="text-[11px] text-slate-400 hover:text-white cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </div>
+
+              <div className="flex flex-col sm:flex-row gap-2.5">
+                <select
+                  id="select-resident-evac-center"
+                  value={selectedCenterId}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setSelectedCenterId(val);
+                    if (val) {
+                      handleConfirmEvacuatedCenter(val);
+                    }
+                  }}
+                  className="flex-1 px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 text-xs font-semibold focus:border-blue-500 focus:ring-2 focus:ring-blue-500/30 outline-none cursor-pointer"
+                >
+                  <option value="">-- Choose Evacuation Center --</option>
+                  {barangayCenters.map((center) => (
+                    <option key={center.id} value={center.id}>
+                      {center.name} ({center.purok}) • {center.assignedCount}/{center.capacityFamilies} Families [{center.status}]
+                    </option>
+                  ))}
+                </select>
+
+                {selectedCenterId && (
+                  <button
+                    type="button"
+                    id="btn-confirm-resident-evac-center"
+                    onClick={() => handleConfirmEvacuatedCenter(selectedCenterId)}
+                    className="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition cursor-pointer shrink-0"
+                  >
+                    Confirm Evacuated
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* 2. Barangay Hotline Card */}

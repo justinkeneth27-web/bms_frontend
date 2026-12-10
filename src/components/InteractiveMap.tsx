@@ -185,13 +185,19 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
       // Add Households
       households.forEach((hh) => {
         const isHighlighted = hh.id === highlightHouseholdId;
+        const effectiveStatus: 'EMERGENCY' | 'MODERATE' | 'SAFE' =
+          hh.status === 'EMERGENCY'
+            ? 'EMERGENCY'
+            : hh.status === 'MODERATE' || Boolean(hh.evacuationCenterId)
+            ? 'MODERATE'
+            : 'SAFE';
         const marker = L.marker([hh.location.lat, hh.location.lng], {
-          icon: createHouseholdIcon(hh.status, isHighlighted),
-          zIndexOffset: hh.status === 'EMERGENCY' ? 1000 : 100,
+          icon: createHouseholdIcon(effectiveStatus, isHighlighted),
+          zIndexOffset: effectiveStatus === 'EMERGENCY' ? 1000 : 100,
         });
 
-        const statusColor = hh.status === 'EMERGENCY' ? 'text-red-600 bg-red-50 border-red-200' : hh.status === 'MODERATE' ? 'text-amber-700 bg-amber-50 border-amber-200' : 'text-green-700 bg-green-50 border-green-200';
-        const statusLabel = hh.status === 'EMERGENCY' ? '🚨 MUST EVACUATE' : hh.status === 'MODERATE' ? '⚠️ MODERATE / NEED HELP' : '✅ SAFE AT HOME';
+        const statusColor = effectiveStatus === 'EMERGENCY' ? 'text-red-600 bg-red-50 border-red-200' : effectiveStatus === 'MODERATE' ? 'text-amber-700 bg-amber-50 border-amber-200' : 'text-green-700 bg-green-50 border-green-200';
+        const statusLabel = effectiveStatus === 'EMERGENCY' ? '🚨 MUST EVACUATE' : effectiveStatus === 'MODERATE' ? '⚠️ EVACUATED' : '✅ SAFE AT HOME';
 
         const popupContent = document.createElement('div');
         popupContent.className = 'p-1 text-slate-800 text-xs font-sans min-w-[240px]';
@@ -302,7 +308,7 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
           </div>
           <div className="flex items-center gap-1">
             <span className="w-3 h-3 rounded-full bg-amber-500 inline-block"></span>
-            <span className="font-semibold text-amber-700">Moderate Alert</span>
+            <span className="font-semibold text-amber-700">Evacuated</span>
           </div>
           <div className="flex items-center gap-1">
             <span className="w-3 h-3 rounded-full bg-emerald-600 inline-block"></span>

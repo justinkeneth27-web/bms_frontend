@@ -100,7 +100,7 @@ export const ProgramFlowModal: React.FC<ProgramFlowModalProps> = ({
                   View Household Status
                 </h3>
                 <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                  The resident sees their household status. The status can be Safe, Moderate, or Emergency.
+                  The resident sees their household status. The status can be Safe, Evacuated, or Emergency.
                 </p>
                 <div className="pt-0.5">
                   <span className="inline-block px-2.5 py-1 bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 text-blue-600 dark:text-blue-400 rounded-md text-xs font-mono font-bold">

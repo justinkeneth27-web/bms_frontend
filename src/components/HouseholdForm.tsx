@@ -724,7 +724,7 @@ export const HouseholdForm: React.FC<HouseholdFormProps> = ({
                     {isEmergency
                       ? '🔴 RED - MUST EVACUATE'
                       : isModerate
-                      ? '🟡 YELLOW - MODERATE RISK'
+                      ? '🟡 YELLOW - EVACUATED'
                       : '🟢 GREEN - SAFE AT HOME'}
                   </span>
                 </div>
@@ -732,7 +732,7 @@ export const HouseholdForm: React.FC<HouseholdFormProps> = ({
                   {isEmergency
                     ? 'Your emergency evacuation signal has been flagged on the Barangay Incident Map. Officials & rescue responders are alerted.'
                     : isModerate
-                    ? 'Your household is marked for monitoring. Please prepare go-bags and stand by for barangay evacuation notices.'
+                    ? 'Your household is marked as evacuated. Please remain at your designated evacuation shelter or safe zone until cleared by officials.'
                     : 'Your household is registered as safe and sheltered in place.'}
                 </p>
               </div>
@@ -1284,14 +1284,11 @@ export const HouseholdForm: React.FC<HouseholdFormProps> = ({
                   <div className="flex items-center justify-between mb-1.5">
                     <span className="font-black text-xs text-amber-700 uppercase flex items-center gap-1">
                       <AlertTriangle className="w-4 h-4 text-amber-600" />
-                      <span>🟡 Moderate Risk</span>
-                    </span>
-                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">
-                      Standby
+                      <span>🟡 Evacuated</span>
                     </span>
                   </div>
                   <p className="text-[11px] text-slate-600">
-                    High risk area, rising water nearby, or preparing go-bags to evacuate.
+                    Relocated to an evacuation center, designated shelter, or safe zone.
                   </p>
                 </button>
 

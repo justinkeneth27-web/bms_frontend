@@ -468,26 +468,72 @@ body.dark {
 }
 
 /* 12. Clean Print Isolation */
+@page {
+  size: landscape;
+  margin: 12mm;
+}
+
 @media print {
   html, body, .dark body, .dark {
     background-color: #ffffff !important;
-    color: #000000 !important;
+    color: #0f172a !important;
     color-scheme: light !important;
   }
-  .dark * {
-    background-color: transparent !important;
-    color: #000000 !important;
-    border-color: #d1d5db !important;
-    box-shadow: none !important;
+  body * {
+    visibility: hidden !important;
+  }
+  #printable-masterlist,
+  #printable-masterlist * {
+    visibility: visible !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
   }
   #printable-masterlist {
-    position: static !important;
+    position: fixed !important;
+    top: 0 !important;
+    left: 0 !important;
     width: 100% !important;
     max-height: none !important;
     overflow: visible !important;
     padding: 0 !important;
+    margin: 0 !important;
     background-color: #ffffff !important;
-    color: #000000 !important;
+    color: #0f172a !important;
+    box-shadow: none !important;
+  }
+  /* Override dark-mode light text so printed text is crisp dark slate */
+  .dark #printable-masterlist,
+  .dark #printable-masterlist h1,
+  .dark #printable-masterlist p,
+  .dark #printable-masterlist div,
+  .dark #printable-masterlist span,
+  .dark #printable-masterlist strong,
+  .dark #printable-masterlist td {
+    color: #1e293b !important;
+  }
+  .dark #printable-masterlist h1,
+  .dark #printable-masterlist strong {
+    color: #0f172a !important;
+  }
+  #printable-masterlist thead tr {
+    background-color: #0f172a !important;
+    border-color: #0f172a !important;
+  }
+  #printable-masterlist thead th,
+  .dark #printable-masterlist thead th {
+    background-color: #0f172a !important;
+    color: #ffffff !important;
+    border-color: #0f172a !important;
+  }
+  #printable-masterlist tbody tr:nth-child(odd) {
+    background-color: #ffffff !important;
+  }
+  #printable-masterlist tbody tr:nth-child(even) {
+    background-color: #f8fafc !important;
+  }
+  #printable-masterlist tbody td {
+    background-color: transparent !important;
+    border-color: transparent !important;
   }
 }
 

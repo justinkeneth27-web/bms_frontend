@@ -69,7 +69,7 @@ export const PrintMasterlistModal: React.FC<PrintMasterlistModalProps> = ({
     doc.setFontSize(7.5);
     doc.setTextColor(100, 116, 139);
     doc.text(
-      `Date Generated: ${dateStr} ${timeStr}   •   Total Records: ${households.length} Households (${totalMembers} Individuals)   •   Emergency: ${evacCount}   •   Moderate: ${modCount}   •   Safe: ${safeCount}`,
+      `Date Generated: ${dateStr} ${timeStr}   •   Total Records: ${households.length} Households (${totalMembers} Individuals)   •   Emergency: ${evacCount}   •   Evacuated: ${modCount}   •   Safe: ${safeCount}`,
       148.5,
       30,
       { align: 'center' }
@@ -101,7 +101,7 @@ export const PrintMasterlistModal: React.FC<PrintMasterlistModalProps> = ({
               hh.status === 'EMERGENCY'
                 ? 'EMERGENCY (Must Evacuate)'
                 : hh.status === 'MODERATE'
-                ? 'MODERATE (Assistance)'
+                ? 'EVACUATED'
                 : 'SAFE AT HOME';
 
             return [
@@ -398,25 +398,31 @@ export const PrintMasterlistModal: React.FC<PrintMasterlistModalProps> = ({
         {/* Printable Area */}
         <div className="p-8 overflow-y-auto flex-1 text-slate-900 bg-white" id="printable-masterlist">
           {/* Header */}
-          <div className="text-center border-b-2 border-slate-800 pb-4 mb-6">
-            <div className="text-xs uppercase tracking-widest text-slate-500 font-semibold">
-              Republic of the Philippines • Disaster Risk Reduction & Management Council
+          <div className="text-center border-b border-slate-300 pb-3 mb-5">
+            <div className="text-[11px] uppercase tracking-widest text-slate-500 font-semibold">
+              Republic of the Philippines • Disaster Risk Reduction &amp; Management Council
             </div>
             <h1 className="text-xl font-black uppercase text-slate-900 mt-1">
               Barangay {barangay} Disaster Response Masterlist
             </h1>
             <p className="text-xs text-slate-600">
-              Household Status, Evacuation Assignment & Vulnerability Assessment
+              Household Status, Evacuation Assignment &amp; Vulnerability Assessment
             </p>
-            <div className="mt-2 text-[11px] text-slate-500 font-mono flex items-center justify-center gap-4">
+            <div className="mt-1.5 text-[11px] text-slate-500 flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5">
               <span>Date Generated: {new Date().toLocaleDateString()} {new Date().toLocaleTimeString()}</span>
               <span>•</span>
               <span>Total Records: {households.length} Households ({totalMembers} Individuals)</span>
+              <span className="hidden print:inline">•</span>
+              <span className="hidden print:inline">Emergency: {evacCount}</span>
+              <span className="hidden print:inline">•</span>
+              <span className="hidden print:inline">Evacuated: {modCount}</span>
+              <span className="hidden print:inline">•</span>
+              <span className="hidden print:inline">Safe: {safeCount}</span>
             </div>
           </div>
 
-          {/* Quick Summary Strip */}
-          <div className="grid grid-cols-4 gap-2 mb-6 text-center text-xs">
+          {/* Quick Summary Strip (hidden in print to match clean PDF layout) */}
+          <div className="grid grid-cols-4 gap-2 mb-6 text-center text-xs print:hidden">
             <div className="p-2 border border-slate-300 rounded bg-slate-50 font-medium">
               Total Households: <strong className="text-slate-900 text-sm block">{households.length}</strong>
             </div>
@@ -424,7 +430,7 @@ export const PrintMasterlistModal: React.FC<PrintMasterlistModalProps> = ({
               🚨 Emergency / Must Evac: <strong className="text-red-700 text-sm block">{evacCount}</strong>
             </div>
             <div className="p-2 border border-amber-300 rounded bg-amber-50 text-amber-800 font-medium">
-              ⚠️ Moderate / Assistance: <strong className="text-amber-700 text-sm block">{modCount}</strong>
+              ⚠️ Evacuated: <strong className="text-amber-700 text-sm block">{modCount}</strong>
             </div>
             <div className="p-2 border border-green-300 rounded bg-green-50 text-green-800 font-medium">
               ✅ Safe at Home: <strong className="text-green-700 text-sm block">{safeCount}</strong>
@@ -434,14 +440,14 @@ export const PrintMasterlistModal: React.FC<PrintMasterlistModalProps> = ({
           {/* Table */}
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="border-b-2 border-slate-800 bg-slate-100 font-bold text-slate-800">
-                <th className="p-2 border-r border-slate-200">#</th>
-                <th className="p-2 border-r border-slate-200">Household Head</th>
-                <th className="p-2 border-r border-slate-200">Contact</th>
-                <th className="p-2 border-r border-slate-200">Purok & Address</th>
-                <th className="p-2 border-r border-slate-200 text-center">Members</th>
-                <th className="p-2 border-r border-slate-200">Status Alert</th>
-                <th className="p-2 border-r border-slate-200">Evac Assignment</th>
+              <tr className="border-b-2 border-slate-800 bg-slate-100 font-bold text-slate-800 print:bg-slate-900 print:text-white print:border-slate-900">
+                <th className="p-2 border-r border-slate-200 print:border-slate-700">#</th>
+                <th className="p-2 border-r border-slate-200 print:border-slate-700">Household Head</th>
+                <th className="p-2 border-r border-slate-200 print:border-slate-700">Contact</th>
+                <th className="p-2 border-r border-slate-200 print:border-slate-700">Purok & Address</th>
+                <th className="p-2 border-r border-slate-200 print:border-slate-700 text-center">Members</th>
+                <th className="p-2 border-r border-slate-200 print:border-slate-700">Status Alert</th>
+                <th className="p-2 border-r border-slate-200 print:border-slate-700">Evac Assignment</th>
                 <th className="p-2">Special Categories</th>
               </tr>
             </thead>
@@ -458,28 +464,33 @@ export const PrintMasterlistModal: React.FC<PrintMasterlistModalProps> = ({
                   const center = centers.find((c) => c.id === hh.evacuationCenterId);
                   const statusBg =
                     hh.status === 'EMERGENCY'
-                      ? 'bg-red-50 text-red-800 font-bold'
+                      ? 'bg-red-50 text-red-800 font-bold print:bg-transparent print:text-slate-800 print:font-normal'
                       : hh.status === 'MODERATE'
-                      ? 'bg-amber-50 text-amber-800 font-bold'
-                      : 'bg-emerald-50 text-emerald-800 font-bold';
+                      ? 'bg-amber-50 text-amber-800 font-bold print:bg-transparent print:text-slate-800 print:font-normal'
+                      : 'bg-emerald-50 text-emerald-800 font-bold print:bg-transparent print:text-slate-800 print:font-normal';
 
                   return (
-                    <tr key={hh.id} className="border-b border-slate-200 hover:bg-slate-50/50">
-                      <td className="p-2 text-slate-400 font-mono border-r border-slate-200">{idx + 1}</td>
-                      <td className="p-2 font-bold text-slate-900 border-r border-slate-200">
+                    <tr key={hh.id} className="border-b border-slate-200 hover:bg-slate-50/50 print:border-none print:odd:bg-white print:even:bg-slate-50">
+                      <td className="p-2 text-slate-400 font-mono border-r border-slate-200 print:border-none print:text-slate-700 print:font-sans print:text-center">{idx + 1}</td>
+                      <td className="p-2 font-bold text-slate-900 border-r border-slate-200 print:border-none">
                         {hh.headOfFamily}
-                        {hh.houseNumber ? <span className="text-[10px] text-slate-500 block font-normal">House #{hh.houseNumber}</span> : null}
+                        {hh.houseNumber ? <span className="text-[10px] text-slate-500 block font-normal print:text-slate-800">(House #{hh.houseNumber})</span> : null}
                       </td>
-                      <td className="p-2 font-mono text-slate-700 border-r border-slate-200">{hh.contactNumber}</td>
-                      <td className="p-2 text-slate-700 border-r border-slate-200">
-                        <strong>{hh.purok}</strong> - {hh.completeAddress}
+                      <td className="p-2 font-mono text-slate-700 border-r border-slate-200 print:border-none print:font-sans">{hh.contactNumber}</td>
+                      <td className="p-2 text-slate-700 border-r border-slate-200 print:border-none">
+                        <strong className="print:font-normal">{hh.purok}</strong> - {hh.completeAddress}
                       </td>
-                      <td className="p-2 text-center font-bold border-r border-slate-200">{hh.numberOfMembers}</td>
-                      <td className={`p-2 border-r border-slate-200 ${statusBg}`}>
-                        {hh.status === 'EMERGENCY' ? '🔴 Must Evacuate' : hh.status === 'MODERATE' ? '🟡 Moderate Alert' : '🟢 Safe at Home'}
+                      <td className="p-2 text-center font-bold border-r border-slate-200 print:border-none print:font-normal">{hh.numberOfMembers}</td>
+                      <td className={`p-2 border-r border-slate-200 print:border-none ${statusBg}`}>
+                        <span className="print:hidden">
+                          {hh.status === 'EMERGENCY' ? '🔴 Must Evacuate' : hh.status === 'MODERATE' ? '🟡 Evacuated' : '🟢 Safe at Home'}
+                        </span>
+                        <span className="hidden print:inline">
+                          {hh.status === 'EMERGENCY' ? 'EMERGENCY (Must Evacuate)' : hh.status === 'MODERATE' ? 'EVACUATED' : 'SAFE AT HOME'}
+                        </span>
                       </td>
-                      <td className="p-2 text-slate-700 border-r border-slate-200">
-                        {center ? center.name : <span className="text-slate-400 italic">Unassigned</span>}
+                      <td className="p-2 text-slate-700 border-r border-slate-200 print:border-none">
+                        {center ? center.name : <span className="text-slate-400 italic print:not-italic print:text-slate-700">Unassigned</span>}
                       </td>
                       <td className="p-2 text-slate-700">
                         {hh.specialNeeds.length > 0 ? (

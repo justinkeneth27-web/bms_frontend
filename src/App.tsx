@@ -85,8 +85,24 @@ function getViewFromHash(hash: string): AppView {
 }
 
 export default function App() {
-  // Load state from localStorage or initial dataset with fallback seeding
-  const [households, setHouseholds] = useState<Household[]>([]);
+  // Load state strictly from authenticated session (resident cache restored only when resident token is active)
+  const [households, setHouseholds] = useState<Household[]>(() => {
+    try {
+      const isResidentSession =
+        sessionStorage.getItem('brgy_resident_session_active') === 'true' &&
+        Boolean(sessionStorage.getItem('barangay_resident_auth_token'));
+      if (isResidentSession) {
+        const cached = sessionStorage.getItem('brgy_resident_session_household');
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          if (parsed && parsed.id) return [parsed];
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return [];
+  });
 
   const [centers, setCenters] = useState<EvacuationCenter[]>([]);
 
@@ -105,7 +121,9 @@ export default function App() {
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed)) {
-          return parsed;
+          return parsed.filter(
+            (n: NotificationItem) => n.type === 'emergency'
+          );
         }
       }
     } catch {
@@ -116,7 +134,27 @@ export default function App() {
 
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
 
-  const [barangayConfigs, setBarangayConfigs] = useState<Record<BarangayName, BarangayConfig>>(BARANGAY_CONFIG);
+  const [barangayConfigs, setBarangayConfigs] = useState<Record<BarangayName, BarangayConfig>>(() => {
+    try {
+      const hasSession =
+        (sessionStorage.getItem('brgy_official_session_active') === 'true' &&
+          Boolean(sessionStorage.getItem('barangay_auth_token'))) ||
+        (sessionStorage.getItem('brgy_resident_session_active') === 'true' &&
+          Boolean(sessionStorage.getItem('barangay_resident_auth_token')));
+      if (hasSession) {
+        const cached = sessionStorage.getItem('brgy_configs_cache');
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          if (parsed && typeof parsed === 'object') {
+            return { ...BARANGAY_CONFIG, ...parsed };
+          }
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return BARANGAY_CONFIG;
+  });
 
   const [currentBarangay, setCurrentBarangay] = useState<BarangayName>('Buang');
 
@@ -450,8 +488,9 @@ export default function App() {
     []
   );
 
-  // Recalculate Evacuation Center assigned counts whenever households change
+  // Recalculate Evacuation Center assigned counts whenever households change (official view has full barangay roster)
   useEffect(() => {
+    if (!isOfficialLoggedIn) return;
     setCenters((prevCenters) =>
       prevCenters.map((center) => {
         const assigned = households.filter(
@@ -460,7 +499,7 @@ export default function App() {
         return { ...center, assignedCount: assigned };
       })
     );
-  }, [households]);
+  }, [households, isOfficialLoggedIn]);
 
   // Notification helper with synchronous and stateful duplicate prevention
   const addNotification = useCallback(
@@ -472,6 +511,11 @@ export default function App() {
       householdId?: string,
       householdName?: string
     ) => {
+      // Only EMERGENCY (red / needs to evacuate) alerts belong in Live Incident Stream
+      if (type !== 'emergency') {
+        return;
+      }
+
       const now = Date.now();
       const trimmedMsg = message.trim();
 
@@ -602,44 +646,38 @@ export default function App() {
                   });
                 });
 
-                // Dynamically populate Live Incident Stream from active real households in database
+                // Dynamically populate Live Incident Stream ONLY for EMERGENCY (red) households
                 const activeIncidents = remoteHouseholds.filter(
-                  (h) => h.barangay === activeBarangay && (h.status === 'EMERGENCY' || h.status === 'MODERATE')
+                  (h) => h.barangay === activeBarangay && h.status === 'EMERGENCY'
                 );
 
-                if (activeIncidents.length > 0) {
-                  setNotifications((prev) => {
-                    const updated = [...prev];
-                    activeIncidents.forEach((h) => {
-                      const hasAlert = updated.some(
-                        (n) => n.householdId === h.id || (n.householdName && n.householdName === h.headOfFamily)
-                      );
-                      if (!hasAlert) {
-                        const isEmergency = h.status === 'EMERGENCY';
-                        const dynamicTitle = isEmergency
-                          ? `🚨 NEED EVACUATE Alert: ${h.headOfFamily}`
-                          : `🏢 EVACUATED Status: ${h.headOfFamily}`;
-                        const dynamicNote =
-                          h.statusNote ||
-                          (isEmergency ? 'Urgent evacuation assistance requested' : 'Evacuated to shelter / safe zone');
-                        const dynamicMsg = `${h.headOfFamily} (${h.purok}, Brgy. ${h.barangay}): "${dynamicNote}"`;
+                setNotifications((prev) => {
+                  // Only retain EMERGENCY (red) notifications in Live Incident Stream
+                  const updated = prev.filter((n) => n.type === 'emergency');
+                  activeIncidents.forEach((h) => {
+                    const hasAlert = updated.some(
+                      (n) => n.householdId === h.id || (n.householdName && n.householdName === h.headOfFamily)
+                    );
+                    if (!hasAlert) {
+                      const dynamicTitle = `🚨 NEED EVACUATE Alert: ${h.headOfFamily}`;
+                      const dynamicNote = h.statusNote || 'Urgent evacuation assistance requested';
+                      const dynamicMsg = `${h.headOfFamily} (${h.purok}, Brgy. ${h.barangay}): "${dynamicNote}"`;
 
-                        updated.unshift({
-                          id: `notif-dyn-${h.id}`,
-                          title: dynamicTitle,
-                          message: dynamicMsg,
-                          barangay: h.barangay,
-                          type: isEmergency ? 'emergency' : 'moderate',
-                          timestamp: h.lastStatusUpdate || new Date().toISOString(),
-                          read: false,
-                          householdId: h.id,
-                          householdName: h.headOfFamily,
-                        });
-                      }
-                    });
-                    return updated;
+                      updated.unshift({
+                        id: `notif-dyn-${h.id}`,
+                        title: dynamicTitle,
+                        message: dynamicMsg,
+                        barangay: h.barangay,
+                        type: 'emergency',
+                        timestamp: h.lastStatusUpdate || new Date().toISOString(),
+                        read: false,
+                        householdId: h.id,
+                        householdName: h.headOfFamily,
+                      });
+                    }
                   });
-                }
+                  return updated;
+                });
               }
             } catch (err) {
               if (err instanceof Error && err.message === 'UNAUTHORIZED') {
@@ -712,10 +750,15 @@ export default function App() {
             try {
               const remoteConfigs = await laravelApi.getBarangayConfigs();
               if (remoteConfigs && typeof remoteConfigs === 'object' && Object.keys(remoteConfigs).length > 0) {
-                setBarangayConfigs((prev) => ({
-                  ...prev,
-                  ...remoteConfigs,
-                }));
+                setBarangayConfigs((prev) => {
+                  const merged = { ...prev, ...remoteConfigs };
+                  try {
+                    sessionStorage.setItem('brgy_configs_cache', JSON.stringify(merged));
+                  } catch {
+                    // ignore
+                  }
+                  return merged;
+                });
               }
             } catch (err) {
               console.warn('Failed to fetch remote barangay configs:', err);
@@ -741,6 +784,13 @@ export default function App() {
               setHouseholds(remoteHouseholds);
               if (remoteHouseholds[0]?.barangay) {
                 setCurrentBarangay(remoteHouseholds[0].barangay);
+              }
+              try {
+                if (remoteHouseholds[0]) {
+                  sessionStorage.setItem('brgy_resident_session_household', JSON.stringify(remoteHouseholds[0]));
+                }
+              } catch {
+                // ignore
               }
             }
           } catch (err) {
@@ -791,7 +841,7 @@ export default function App() {
 
   // Handler for applying real-time status synchronization from resident actions across tabs / devices
   const applyHouseholdStatusSync = useCallback(
-    (householdId: string, status: AlertStatus, note?: string) => {
+    (householdId: string, status: AlertStatus, note?: string, evacuationCenterId?: string) => {
       const nowIso = new Date().toISOString().replace('T', ' ').substring(0, 19);
       let changedTarget: Household | null = null;
 
@@ -802,8 +852,15 @@ export default function App() {
         const target = prev.find((h) => h.id === householdId);
         if (!target) return prev;
 
+        const nextCenterId =
+          evacuationCenterId !== undefined ? (evacuationCenterId || undefined) : target.evacuationCenterId;
+
         // Skip redundant update if already identical
-        if (target.status === status && (note === undefined || target.statusNote === note)) {
+        if (
+          target.status === status &&
+          (note === undefined || target.statusNote === note) &&
+          target.evacuationCenterId === nextCenterId
+        ) {
           return prev;
         }
 
@@ -821,6 +878,7 @@ export default function App() {
           ...target,
           status,
           statusNote: effectiveNote,
+          evacuationCenterId: nextCenterId,
           lastStatusUpdate: nowIso,
         };
 
@@ -830,18 +888,6 @@ export default function App() {
       // Side effects (notifications & logs) executed ONCE outside setState
       if (changedTarget) {
         const target: Household = changedTarget;
-        const typeMap = {
-          EMERGENCY: 'emergency' as const,
-          MODERATE: 'moderate' as const,
-          SAFE: 'safe' as const,
-        };
-
-        const titleMap = {
-          EMERGENCY: `🚨 NEED EVACUATE Alert: ${target.headOfFamily}`,
-          MODERATE: `🏢 EVACUATED Status: ${target.headOfFamily}`,
-          SAFE: `✅ Safe at Home Status: ${target.headOfFamily}`,
-        };
-
         const effectiveNote =
           note !== undefined
             ? note
@@ -851,9 +897,26 @@ export default function App() {
                 ? 'Urgent evacuation assistance requested'
                 : 'Evacuated to shelter / safe zone';
 
-        const msg = `${target.headOfFamily} (${target.purok}, Brgy. ${target.barangay}): "${effectiveNote}"`;
-
-        addNotification(titleMap[status], msg, target.barangay, typeMap[status], target.id, target.headOfFamily);
+        if (status === 'EMERGENCY') {
+          const msg = `${target.headOfFamily} (${target.purok}, Brgy. ${target.barangay}): "${effectiveNote}"`;
+          addNotification(
+            `🚨 NEED EVACUATE Alert: ${target.headOfFamily}`,
+            msg,
+            target.barangay,
+            'emergency',
+            target.id,
+            target.headOfFamily
+          );
+        } else {
+          // Clear any previous EMERGENCY notification once household is Evacuated or Safe
+          setNotifications((prev) =>
+            prev.filter(
+              (n) =>
+                n.householdId !== target.id &&
+                (!n.householdName || n.householdName.toLowerCase().trim() !== target.headOfFamily.toLowerCase().trim())
+            )
+          );
+        }
 
         addAuditLog({
           actionType: 'STATUS_CHANGE',
@@ -924,9 +987,17 @@ export default function App() {
       }
 
       if (data.type === 'HOUSEHOLD_STATUS_UPDATED') {
-        applyHouseholdStatusSync(data.householdId, data.status, data.note);
+        applyHouseholdStatusSync(data.householdId, data.status, data.note, data.evacuationCenterId);
       } else if (data.type === 'BROADCAST_STATUS_UPDATED') {
         applyBroadcastStatusSync(data.barangay, data.status, data.note);
+      } else if (data.type === 'BARANGAY_CONFIG_UPDATED' && data.barangay && data.updates) {
+        setBarangayConfigs((prev) => ({
+          ...prev,
+          [data.barangay]: {
+            ...prev[data.barangay as BarangayName],
+            ...data.updates,
+          },
+        }));
       }
     };
 
@@ -990,9 +1061,16 @@ export default function App() {
                 return localH;
               }
 
-              if (remoteH && remoteH.status !== localH.status) {
+              if (
+                remoteH &&
+                (remoteH.status !== localH.status ||
+                  remoteH.evacuationCenterId !== localH.evacuationCenterId ||
+                  remoteH.statusNote !== localH.statusNote)
+              ) {
                 hasChanged = true;
-                changedList.push(remoteH);
+                if (remoteH.status !== localH.status || remoteH.evacuationCenterId !== localH.evacuationCenterId) {
+                  changedList.push(remoteH);
+                }
                 return { ...localH, ...remoteH };
               }
               // Only merge non-status fields from remote — preserve local status
@@ -1002,39 +1080,73 @@ export default function App() {
             return hasChanged ? updated : prev;
           });
 
-          // Trigger notifications once outside setState (only for barangay command dashboard)
-          // and only for households that were NOT recently updated locally
+          // Trigger notifications ONLY for EMERGENCY (red) status changes
           if (currentView === 'barangay-dashboard') {
             for (const remoteH of changedList) {
               if (recentlyUpdatedHouseholdsRef.current.has(remoteH.id)) {
                 continue;
               }
-              const statusTitle =
-                remoteH.status === 'EMERGENCY'
-                  ? `🚨 NEED EVACUATE Alert: ${remoteH.headOfFamily}`
-                  : remoteH.status === 'MODERATE'
-                    ? `🏢 EVACUATED Status: ${remoteH.headOfFamily}`
-                    : `✅ Safe at Home Status: ${remoteH.headOfFamily}`;
+              if (remoteH.status === 'EMERGENCY') {
+                const noteText = remoteH.statusNote
+                  ? `${remoteH.headOfFamily} (${remoteH.purok}, Brgy. ${remoteH.barangay}): "${remoteH.statusNote}"`
+                  : `${remoteH.headOfFamily} updated status to EMERGENCY (${remoteH.purok}, Brgy. ${remoteH.barangay})`;
 
-              const typeMap = {
-                EMERGENCY: 'emergency' as const,
-                MODERATE: 'moderate' as const,
-                SAFE: 'safe' as const,
-              };
-
-              const noteText = remoteH.statusNote
-                ? `${remoteH.headOfFamily} (${remoteH.purok}, Brgy. ${remoteH.barangay}): "${remoteH.statusNote}"`
-                : `${remoteH.headOfFamily} updated status to ${remoteH.status} (${remoteH.purok}, Brgy. ${remoteH.barangay})`;
-
-              addNotification(
-                statusTitle,
-                noteText,
-                remoteH.barangay,
-                typeMap[remoteH.status],
-                remoteH.id,
-                remoteH.headOfFamily
-              );
+                addNotification(
+                  `🚨 NEED EVACUATE Alert: ${remoteH.headOfFamily}`,
+                  noteText,
+                  remoteH.barangay,
+                  'emergency',
+                  remoteH.id,
+                  remoteH.headOfFamily
+                );
+              } else {
+                setNotifications((prev) =>
+                  prev.filter(
+                    (n) =>
+                      n.householdId !== remoteH.id &&
+                      (!n.householdName || n.householdName.toLowerCase().trim() !== remoteH.headOfFamily.toLowerCase().trim())
+                  )
+                );
+              }
             }
+          }
+          // Keep evacuation center occupancy counts live across both dashboards
+          try {
+            const remoteCenters = await laravelApi.getEvacuationCenters(currentBarangay);
+            if (Array.isArray(remoteCenters)) {
+              if (isOfficialLoggedInRef.current) {
+                setCenters(
+                  remoteCenters.map((center) => {
+                    const localAssigned = remoteHouseholds.filter(
+                      (h) => h.barangay === center.barangay && h.evacuationCenterId === center.id
+                    ).length;
+                    return { ...center, assignedCount: localAssigned };
+                  })
+                );
+              } else {
+                setCenters(remoteCenters);
+              }
+            }
+          } catch {
+            // ignore minor center polling hiccup
+          }
+
+          // Keep barangay hotline / config live across official & resident dashboards
+          try {
+            const remoteConfigs = await laravelApi.getBarangayConfigs();
+            if (remoteConfigs && typeof remoteConfigs === 'object' && Object.keys(remoteConfigs).length > 0) {
+              setBarangayConfigs((prev) => {
+                const merged = { ...prev, ...remoteConfigs };
+                try {
+                  sessionStorage.setItem('brgy_configs_cache', JSON.stringify(merged));
+                } catch {
+                  // ignore
+                }
+                return merged;
+              });
+            }
+          } catch {
+            // ignore minor config polling hiccup
           }
         }
       } catch {
@@ -1102,6 +1214,8 @@ export default function App() {
         sessionStorage.removeItem('brgy_official_session_account');
         sessionStorage.removeItem('brgy_last_active_time');
         sessionStorage.removeItem('brgy_drrm_dynamic_notifications');
+        sessionStorage.removeItem('brgy_resident_session_household');
+        sessionStorage.removeItem('brgy_configs_cache');
       } catch {
         // ignore
       }
@@ -1155,8 +1269,10 @@ export default function App() {
     try {
       sessionStorage.removeItem('brgy_resident_session_active');
       sessionStorage.removeItem('brgy_resident_session_id');
+      sessionStorage.removeItem('brgy_resident_session_household');
       sessionStorage.removeItem('brgy_last_active_time');
       sessionStorage.removeItem('brgy_drrm_dynamic_notifications');
+      sessionStorage.removeItem('brgy_configs_cache');
     } catch {
       // ignore
     }
@@ -1542,6 +1658,11 @@ export default function App() {
     const hh = householdObj || households.find((h) => h.id === householdId);
     if (householdObj) {
       setHouseholds([householdObj]);
+      try {
+        sessionStorage.setItem('brgy_resident_session_household', JSON.stringify(householdObj));
+      } catch {
+        // ignore
+      }
     }
     if (hh) {
       setCurrentBarangay(hh.barangay);
@@ -1553,7 +1674,12 @@ export default function App() {
   };
 
   // Handle Household Status Update
-  const handleUpdateHouseholdStatus = (householdId: string, status: AlertStatus, note?: string) => {
+  const handleUpdateHouseholdStatus = (
+    householdId: string,
+    status: AlertStatus,
+    note?: string,
+    evacuationCenterId?: string
+  ) => {
     const nowIso = new Date().toISOString().replace('T', ' ').substring(0, 19);
     let targetHousehold: Household | undefined;
 
@@ -1574,10 +1700,14 @@ export default function App() {
       if (!target) return prev;
       targetHousehold = target;
 
+      const resolvedCenterId =
+        evacuationCenterId !== undefined ? (evacuationCenterId || undefined) : target.evacuationCenterId;
+
       const updated: Household = {
         ...target,
         status,
         statusNote: effectiveNote,
+        evacuationCenterId: resolvedCenterId,
         lastStatusUpdate: nowIso,
         ...(status === 'SAFE' ? { verificationStatus: 'Verified' as const } : {}),
       };
@@ -1586,26 +1716,36 @@ export default function App() {
     });
 
     const hh = targetHousehold || households.find((h) => h.id === householdId);
+    const resolvedCenterForSync =
+      evacuationCenterId !== undefined ? evacuationCenterId : hh?.evacuationCenterId;
+
     if (hh) {
-      const typeMap = {
-        EMERGENCY: 'emergency' as const,
-        MODERATE: 'moderate' as const,
-        SAFE: 'safe' as const,
-      };
-      const titleMap = {
-        EMERGENCY: `🚨 NEED EVACUATE Alert: ${hh.headOfFamily}`,
-        MODERATE: `🏢 EVACUATED Status: ${hh.headOfFamily}`,
-        SAFE: `✅ Safe at Home Status: ${hh.headOfFamily}`,
-      };
       const msg = `${hh.headOfFamily} (${hh.purok}, Brgy. ${hh.barangay}): "${effectiveNote}"`;
 
-      // Trigger notification and audit log ONCE outside setState to prevent StrictMode doubling
-      addNotification(titleMap[status], msg, hh.barangay, typeMap[status], hh.id, hh.headOfFamily);
+      // Only show Live Incident Stream notifications for EMERGENCY (red) alerts
+      if (status === 'EMERGENCY') {
+        addNotification(
+          `🚨 NEED EVACUATE Alert: ${hh.headOfFamily}`,
+          msg,
+          hh.barangay,
+          'emergency',
+          hh.id,
+          hh.headOfFamily
+        );
+      } else {
+        setNotifications((prev) =>
+          prev.filter(
+            (n) =>
+              n.householdId !== hh.id &&
+              (!n.householdName || n.householdName.toLowerCase().trim() !== hh.headOfFamily.toLowerCase().trim())
+          )
+        );
+      }
 
       addAuditLog({
         actionType: 'STATUS_CHANGE',
-        actorName: currentOfficial ? currentOfficial.officialName : hh.headOfFamily,
-        actorRole: currentOfficial ? currentOfficial.position : 'Resident (Self-Reported)',
+        actorName: isOfficialLoggedIn && currentOfficial.officialName ? currentOfficial.officialName : hh.headOfFamily,
+        actorRole: isOfficialLoggedIn && currentOfficial.position ? currentOfficial.position : 'Resident (Self-Reported)',
         barangay: hh.barangay,
         target: `Household #${hh.id} (${hh.headOfFamily})`,
         details: `Alert status updated to "${status}" in ${hh.purok}. Note: ${effectiveNote}`,
@@ -1622,6 +1762,7 @@ export default function App() {
       householdId,
       status,
       note: effectiveNote,
+      evacuationCenterId: evacuationCenterId !== undefined ? evacuationCenterId : undefined,
       sourceTabId: tabIdRef.current,
       timestamp: Date.now(),
     };
@@ -1650,10 +1791,10 @@ export default function App() {
         householdId,
         status,
         effectiveNote,
-        targetHH?.evacuationCenterId,
+        resolvedCenterForSync,
         {
-          name: currentOfficial ? currentOfficial.officialName : (targetHH?.headOfFamily || 'Resident'),
-          role: currentOfficial ? currentOfficial.position : 'Resident (Self-Reported)',
+          name: isOfficialLoggedIn && currentOfficial.officialName ? currentOfficial.officialName : (targetHH?.headOfFamily || 'Resident'),
+          role: isOfficialLoggedIn && currentOfficial.position ? currentOfficial.position : 'Resident (Self-Reported)',
         },
         status === 'SAFE' ? 'Verified' : undefined
       )
@@ -1663,18 +1804,27 @@ export default function App() {
           setHouseholds((prev) =>
             prev.map((h) => {
               if (h.id === savedHH.id) {
-                // Keep the locally updated status and note to guarantee no revert race condition
+                // Keep the locally updated status, note, and center assignment to guarantee no revert race condition
                 return {
                   ...h,
                   ...savedHH,
                   status: h.status,
                   statusNote: h.statusNote,
+                  evacuationCenterId: h.evacuationCenterId,
                   verificationStatus: h.verificationStatus || savedHH.verificationStatus,
                 };
               }
               return h;
             })
           );
+          laravelApi
+            .getEvacuationCenters(savedHH.barangay)
+            .then((remoteCenters) => {
+              if (Array.isArray(remoteCenters)) {
+                setCenters(remoteCenters);
+              }
+            })
+            .catch(() => {});
         }
       })
       .catch((err) => {
@@ -2011,28 +2161,16 @@ export default function App() {
       }
     }
 
-    const notifType =
-      householdData.status === 'EMERGENCY'
-        ? 'emergency'
-        : householdData.status === 'MODERATE'
-          ? 'moderate'
-          : 'safe';
-
-    const notifTitle =
-      householdData.status === 'EMERGENCY'
-        ? `🚨 EMERGENCY EVACUATION: ${householdData.headOfFamily}`
-        : householdData.status === 'MODERATE'
-          ? `⚠️ MODERATE ALERT REPORT: ${householdData.headOfFamily}`
-          : `🏠 New Household Registered: ${householdData.headOfFamily}`;
-
-    addNotification(
-      notifTitle,
-      `New submission from ${householdData.purok}, Brgy. ${householdData.barangay} (${householdData.numberOfMembers} members). Status: ${householdData.status}`,
-      householdData.barangay,
-      notifType,
-      householdData.id,
-      householdData.headOfFamily
-    );
+    if (householdData.status === 'EMERGENCY') {
+      addNotification(
+        `🚨 EMERGENCY EVACUATION: ${householdData.headOfFamily}`,
+        `New submission from ${householdData.purok}, Brgy. ${householdData.barangay} (${householdData.numberOfMembers} members). Status: ${householdData.status}`,
+        householdData.barangay,
+        'emergency',
+        householdData.id,
+        householdData.headOfFamily
+      );
+    }
 
     addAuditLog({
       actionType: isEdit ? 'EDIT' : 'CREATE',
@@ -2255,19 +2393,16 @@ export default function App() {
           ...updates,
         },
       };
+      try {
+        sessionStorage.setItem('brgy_configs_cache', JSON.stringify(updated));
+      } catch {
+        // ignore
+      }
       return updated;
     });
 
-    if (updates.hotline) {
-      addNotification(
-        `📞 DRRM Hotline Updated`,
-        `Barangay ${brgy} updated emergency dispatch line to ${updates.hotline}`,
-        brgy,
-        'info'
-      );
-    }
-
-    addAuditLog({
+    // Update local audit log UI immediately (backend BarangayConfigController::update records the DB audit log)
+    const entry = buildAuditLog({
       actionType: 'HOTLINE_UPDATE',
       actorName: currentOfficial ? currentOfficial.officialName : 'DRRM Admin',
       actorRole: currentOfficial ? currentOfficial.position : 'DRRM Official',
@@ -2275,6 +2410,27 @@ export default function App() {
       target: `Brgy. ${brgy} DRRM Configuration`,
       details: `Updated Barangay ${brgy} hotline config: ${JSON.stringify(updates)}`,
     });
+    setAuditLogs((prev) => [entry, ...prev]);
+
+    // Cross-tab BroadcastChannel & storage sync for hotline/config updates
+    const configSyncData = {
+      syncId: `cfg_${brgy}_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+      type: 'BARANGAY_CONFIG_UPDATED',
+      barangay: brgy,
+      updates,
+      sourceTabId: tabIdRef.current,
+      timestamp: Date.now(),
+    };
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        const bc = new BroadcastChannel('brgy_status_live_sync');
+        bc.postMessage(configSyncData);
+        bc.close();
+      }
+      localStorage.setItem('brgy_status_live_sync', JSON.stringify(configSyncData));
+    } catch {
+      // ignore
+    }
 
     // Automatically persist config updates to PostgreSQL database
     laravelApi
@@ -2437,11 +2593,20 @@ export default function App() {
           (activeHousehold ? (
             <HouseholdDashboard
               household={activeHousehold}
+              barangayConfig={barangayConfigs[activeHousehold.barangay]}
               assignedCenter={assignedCenter}
               allCenters={centers}
               onUpdateStatus={handleUpdateHouseholdStatus}
               onLogout={() => handleResidentLogout(false)}
             />
+          ) : isSyncing ? (
+            <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center p-4">
+              <div className="max-w-md w-full bg-slate-900 rounded-xl shadow-2xl p-6 text-center border border-slate-800">
+                <div className="w-10 h-10 border-4 border-blue-500/30 border-t-blue-500 rounded-full animate-spin mx-auto mb-3" />
+                <h2 className="text-sm font-bold text-white">Loading Resident Portal...</h2>
+                <p className="text-xs text-slate-400 mt-1">Synchronizing your household emergency profile.</p>
+              </div>
+            </div>
           ) : (
             <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center p-4">
               <div className="max-w-md w-full bg-white rounded-xl shadow-2xl p-6 text-center border border-slate-800">
@@ -2550,6 +2715,7 @@ export default function App() {
         <ReliefDistributionModal
           barangay={currentBarangay}
           households={households.filter((h) => h.barangay === currentBarangay)}
+          centers={centers.filter((c) => c.barangay === currentBarangay)}
           reliefRecords={reliefRecords.filter((r) => r.barangay === currentBarangay)}
           onAddRelief={handleAddRelief}
           onClose={() => {

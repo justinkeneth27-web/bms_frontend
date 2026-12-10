@@ -54,7 +54,6 @@ import {
   UserCog,
   Moon,
   Sun,
-  Database,
 } from 'lucide-react';
 import { BackendHealthResponse } from '../utils/laravelApi';
 
@@ -129,7 +128,7 @@ interface BarangayDashboardProps {
   soundEnabled: boolean;
   onToggleSound: () => void;
   onSwitchBarangay: (barangay: BarangayName) => void;
-  onUpdateHouseholdStatus: (householdId: string, status: AlertStatus, note?: string) => void;
+  onUpdateHouseholdStatus: (householdId: string, status: AlertStatus, note?: string, evacuationCenterId?: string) => void;
   onAssignCenter: (householdId: string, centerId: string | undefined) => void;
   onToggleVerification: (householdId: string) => void;
   onDeleteHousehold: (householdId: string) => void;
@@ -198,6 +197,8 @@ export const BarangayDashboard: React.FC<BarangayDashboardProps> = ({
   // Active dynamic hotline
   const activeBarangayConfig = (barangayConfigs && barangayConfigs[currentBarangay]) || BARANGAY_CONFIG[currentBarangay];
   const activeHotline = activeBarangayConfig.hotline;
+
+  const [safeCenterPickerHouseholdId, setSafeCenterPickerHouseholdId] = useState<string | null>(null);
 
   // Dark mode state with persistent localStorage
   const [internalDarkMode, setInternalDarkMode] = useState<boolean>(() => {
@@ -516,6 +517,12 @@ export const BarangayDashboard: React.FC<BarangayDashboardProps> = ({
 
   const unreadNotifCount = barangayNotifications.filter((n) => !n.read).length;
 
+  const getEffectiveStatus = (hh: Household): AlertStatus => {
+    if (hh.status === 'EMERGENCY') return 'EMERGENCY';
+    if (hh.status === 'MODERATE' || Boolean(hh.evacuationCenterId)) return 'MODERATE';
+    return 'SAFE';
+  };
+
   // Filtered Households list
   const filteredHouseholds = useMemo(() => {
     return barangayHouseholds.filter((hh) => {
@@ -530,7 +537,7 @@ export const BarangayDashboard: React.FC<BarangayDashboardProps> = ({
         }
       }
 
-      if (statusFilter !== 'ALL' && hh.status !== statusFilter) {
+      if (statusFilter !== 'ALL' && getEffectiveStatus(hh) !== statusFilter) {
         return false;
       }
 
@@ -547,9 +554,9 @@ export const BarangayDashboard: React.FC<BarangayDashboardProps> = ({
 
   // Metric Totals
   const totalHouseholdsCount = barangayHouseholds.length;
-  const needEvacCount = barangayHouseholds.filter((h) => h.status === 'EMERGENCY').length;
-  const moderateCount = barangayHouseholds.filter((h) => h.status === 'MODERATE').length;
-  const safeCount = barangayHouseholds.filter((h) => h.status === 'SAFE').length;
+  const needEvacCount = barangayHouseholds.filter((h) => getEffectiveStatus(h) === 'EMERGENCY').length;
+  const moderateCount = barangayHouseholds.filter((h) => getEffectiveStatus(h) === 'MODERATE').length;
+  const safeCount = barangayHouseholds.filter((h) => getEffectiveStatus(h) === 'SAFE').length;
   const totalPopulation = barangayHouseholds.reduce((acc, h) => acc + h.numberOfMembers, 0);
   const pwdAndSpecialCount = barangayHouseholds.filter((h) => h.specialNeeds.length > 0).length;
 
@@ -815,42 +822,8 @@ export const BarangayDashboard: React.FC<BarangayDashboardProps> = ({
               </h1>
               <span className="px-2 py-0.5 bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold rounded uppercase tracking-wider hidden lg:inline-flex items-center gap-1">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                <span>Live Console</span>
+                <span>Live</span>
               </span>
-
-              {/* Resident Live Auto-Sync Status Indicator */}
-              <span
-                title="Resident status clicks ('Safe', 'Need Evacuate', 'Evacuated') automatically synchronize to this console in real time."
-                className="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider hidden md:inline-flex items-center gap-1.5 bg-blue-50 text-blue-700 border border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800 select-none"
-              >
-                <span className="w-1.5 h-1.5 rounded-full bg-blue-500 animate-ping" />
-                <span>Resident Auto-Sync</span>
-              </span>
-
-              {/* PostgreSQL Automatic Save Indicator */}
-              <div
-                title={
-                  backendStatus === 'connected'
-                    ? `PostgreSQL Connected (${backendInfo?.database?.database || 'barangay_drrm'}). All updates are automatically saved to the database in real time.`
-                    : 'Working in offline cache mode. Changes will automatically sync to database when reconnected.'
-                }
-                className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider hidden sm:inline-flex items-center gap-1.5 border select-none ${
-                  backendStatus === 'connected'
-                    ? 'bg-emerald-50 text-emerald-800 border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800'
-                    : backendStatus === 'checking'
-                    ? 'bg-amber-50 text-amber-800 border-amber-300 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800'
-                    : 'bg-rose-50 text-rose-700 border-rose-300 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800'
-                }`}
-              >
-                <Database className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
-                <span>
-                  {backendStatus === 'connected'
-                    ? 'Auto-Saved'
-                    : backendStatus === 'checking'
-                    ? 'Connecting...'
-                    : 'Offline Cache'}
-                </span>
-              </div>
             </div>
           </div>
 
@@ -1014,7 +987,7 @@ export const BarangayDashboard: React.FC<BarangayDashboardProps> = ({
                       {needEvacCount} Emergency
                     </span>
                     <span className="text-slate-300">|</span>
-                    <span className="text-amber-600">● {moderateCount} Moderate</span>
+                    <span className="text-amber-600">● {moderateCount} Evacuated</span>
                     <span className="text-slate-300">|</span>
                     <span className="text-emerald-600">● {safeCount} Safe</span>
                   </div>
@@ -1064,7 +1037,7 @@ export const BarangayDashboard: React.FC<BarangayDashboardProps> = ({
                     >
                       <option value="ALL">All Status</option>
                       <option value="SAFE">Safe</option>
-                      <option value="MODERATE">Moderate</option>
+                      <option value="MODERATE">Evacuated</option>
                       <option value="EMERGENCY">Need evacuate</option>
                     </select>
                   </div>
@@ -1199,8 +1172,9 @@ export const BarangayDashboard: React.FC<BarangayDashboardProps> = ({
                       ) : (
                         filteredHouseholds.map((hh) => {
                           const center = centers.find((c) => c.id === hh.evacuationCenterId);
-                          const isEmergency = hh.status === 'EMERGENCY';
-                          const isModerate = hh.status === 'MODERATE';
+                          const effectiveStatus = getEffectiveStatus(hh);
+                          const isEmergency = effectiveStatus === 'EMERGENCY';
+                          const isModerate = effectiveStatus === 'MODERATE';
 
                           return (
                             <tr
@@ -1252,7 +1226,7 @@ export const BarangayDashboard: React.FC<BarangayDashboardProps> = ({
                                   </span>
                                 ) : isModerate ? (
                                   <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider bg-amber-500 text-white inline-block shadow-2xs">
-                                    MODERATE
+                                    EVACUATED
                                   </span>
                                 ) : (
                                   <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider bg-emerald-600 text-white inline-block shadow-2xs">
@@ -1296,23 +1270,79 @@ export const BarangayDashboard: React.FC<BarangayDashboardProps> = ({
                               </td>
 
                               <td className="px-3 py-2.5 text-center">
-                                <button
-                                  type="button"
-                                  id={`btn-household-safe-${hh.id}`}
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    onUpdateHouseholdStatus(hh.id, 'SAFE', 'Marked Safe by Barangay DRRM Official');
-                                  }}
-                                  className={`px-3 py-1 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1 mx-auto cursor-pointer shadow-2xs ${
-                                    hh.status === 'SAFE'
-                                      ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-emerald-600/30'
-                                      : 'bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-500/50 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-600 hover:text-white dark:hover:bg-emerald-600 dark:hover:text-white'
-                                  }`}
-                                  title="Click to mark this household as Safe"
-                                >
-                                  <Check className="w-3.5 h-3.5" />
-                                  <span>Safe</span>
-                                </button>
+                                {safeCenterPickerHouseholdId === hh.id && !hh.evacuationCenterId && barangayCenters.length > 0 ? (
+                                  <div className="flex flex-col items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                                    <select
+                                      id={`select-safe-center-${hh.id}`}
+                                      autoFocus
+                                      defaultValue=""
+                                      onChange={(e) => {
+                                        const val = e.target.value;
+                                        if (!val) return;
+                                        setSafeCenterPickerHouseholdId(null);
+                                        if (val === '__NONE__') {
+                                          onUpdateHouseholdStatus(hh.id, 'SAFE', 'Marked Safe at Home by Barangay DRRM Official', '');
+                                        } else {
+                                          const chosen = barangayCenters.find((c) => c.id === val);
+                                          const note = chosen
+                                            ? `Evacuated to ${chosen.name} (${chosen.purok})`
+                                            : 'Evacuated to designated center';
+                                          onUpdateHouseholdStatus(hh.id, 'MODERATE', note, val);
+                                        }
+                                      }}
+                                      className="w-36 px-2 py-1 rounded-lg text-[11px] font-semibold bg-white dark:bg-slate-900 border border-emerald-400 text-slate-800 dark:text-slate-100 outline-none cursor-pointer"
+                                    >
+                                      <option value="">Select center...</option>
+                                      {barangayCenters.map((c) => (
+                                        <option key={c.id} value={c.id}>
+                                          {c.name} ({c.assignedCount}/{c.capacityFamilies})
+                                        </option>
+                                      ))}
+                                      <option value="__NONE__">Safe at Home (No Center)</option>
+                                    </select>
+                                    <button
+                                      type="button"
+                                      onClick={() => setSafeCenterPickerHouseholdId(null)}
+                                      className="text-[10px] text-slate-400 hover:text-slate-600 cursor-pointer"
+                                    >
+                                      Cancel
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    id={`btn-household-safe-${hh.id}`}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      // If household is currently Evacuated (has an assigned center), marking Safe returns them to Safe at Home and removes them from the center
+                                      if (hh.evacuationCenterId) {
+                                        onUpdateHouseholdStatus(
+                                          hh.id,
+                                          'SAFE',
+                                          'Marked Safe at Home by Barangay DRRM Official',
+                                          ''
+                                        );
+                                      } else if (barangayCenters.length === 0) {
+                                        onUpdateHouseholdStatus(hh.id, 'SAFE', 'Marked Safe at Home by Barangay DRRM Official', '');
+                                      } else {
+                                        setSafeCenterPickerHouseholdId(hh.id);
+                                      }
+                                    }}
+                                    className={`px-3 py-1 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1 mx-auto cursor-pointer shadow-2xs ${
+                                      effectiveStatus === 'SAFE'
+                                        ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-emerald-600/30'
+                                        : 'bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-500/50 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-600 hover:text-white dark:hover:bg-emerald-600 dark:hover:text-white'
+                                    }`}
+                                    title={
+                                      hh.evacuationCenterId
+                                        ? 'Mark as Safe at Home and remove from evacuation center'
+                                        : 'Click to choose evacuation center or mark Safe at Home'
+                                    }
+                                  >
+                                    <Check className="w-3.5 h-3.5" />
+                                    <span>Safe</span>
+                                  </button>
+                                )}
                               </td>
 
                               <td className="px-3 py-2.5 text-center">
@@ -1384,10 +1414,10 @@ export const BarangayDashboard: React.FC<BarangayDashboardProps> = ({
                   <p className="text-[10px] text-slate-500 font-medium">Requires Action • Click to filter</p>
                 </div>
 
-                {/* Moderate */}
+                {/* Evacuated */}
                 <div
                   onClick={() => setStatusFilter(statusFilter === 'MODERATE' ? 'ALL' : 'MODERATE')}
-                  title="Click to filter households needing moderate help"
+                  title="Click to filter evacuated households"
                   className={`p-3.5 rounded-xl border transition cursor-pointer shadow-xs ${
                     statusFilter === 'MODERATE'
                       ? 'bg-amber-100/90 border-amber-500 ring-2 ring-amber-400'
@@ -1395,7 +1425,7 @@ export const BarangayDashboard: React.FC<BarangayDashboardProps> = ({
                   }`}
                 >
                   <p className="text-[10px] font-bold text-amber-600 uppercase tracking-tight flex items-center justify-between">
-                    <span>Moderate</span>
+                    <span>Evacuated</span>
                     <span className="w-2 h-2 rounded-full bg-amber-400"></span>
                   </p>
                   <p className="text-2xl font-black text-amber-500 mt-0.5">{moderateCount}</p>
@@ -1497,7 +1527,7 @@ export const BarangayDashboard: React.FC<BarangayDashboardProps> = ({
                         messageClasses = 'text-emerald-950 dark:text-emerald-100';
                         dotColor = 'bg-emerald-500';
                       } else if (isModerate) {
-                        category = 'MODERATE ALERT • EVACUATED';
+                        category = 'EVACUATED';
                         badgeClasses = 'bg-amber-100 text-amber-700 dark:bg-amber-900/60 dark:text-amber-300 border-amber-200 dark:border-amber-800';
                         cardClasses = 'bg-amber-50/80 dark:bg-amber-950/40 border-l-4 border-amber-500 hover:bg-amber-100/70 dark:hover:bg-amber-950/60';
                         messageClasses = 'text-amber-950 dark:text-amber-100';
@@ -1876,7 +1906,7 @@ export const BarangayDashboard: React.FC<BarangayDashboardProps> = ({
                       ? 'bg-amber-100 text-amber-800'
                       : 'bg-emerald-100 text-emerald-700'
                   }`}>
-                    {householdToDelete.status}
+                    {householdToDelete.status === 'MODERATE' ? 'EVACUATED' : householdToDelete.status}
                   </span>
                 </div>
               </div>

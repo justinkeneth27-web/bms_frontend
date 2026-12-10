@@ -64,7 +64,7 @@ export const HouseholdDetailsModal: React.FC<HouseholdDetailsModalProps> = ({
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="font-bold text-lg">{household.headOfFamily}</h2>
                 <span className={`px-2 py-0.5 rounded-full text-xs font-bold ${getStatusColor(household.status)}`}>
-                  {household.status === 'EMERGENCY' ? '🔴 MUST EVACUATE' : household.status === 'MODERATE' ? '🟡 MODERATE' : '🟢 SAFE'}
+                  {household.status === 'EMERGENCY' ? '🔴 MUST EVACUATE' : household.status === 'MODERATE' ? '🟡 EVACUATED' : '🟢 SAFE'}
                 </span>
                 <span className={`px-2 py-0.5 rounded-full text-xs font-bold ${household.verificationStatus === 'Verified' ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' : 'bg-amber-500/20 text-amber-300 border border-amber-500/40'}`}>
                   {household.verificationStatus}
@@ -111,7 +111,7 @@ export const HouseholdDetailsModal: React.FC<HouseholdDetailsModalProps> = ({
                   household.status === 'MODERATE' ? 'bg-amber-500 text-white border-amber-500' : 'bg-white text-amber-700 border-slate-300 hover:bg-amber-50'
                 }`}
               >
-                Moderate
+                Evacuated
               </button>
               <button
                 type="button"
