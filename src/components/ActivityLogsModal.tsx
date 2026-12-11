@@ -483,6 +483,12 @@ export const ActivityLogsModal: React.FC<ActivityLogsModalProps> = ({
             <PhoneCall className="w-3 h-3 text-sky-700 dark:text-sky-400" /> HOTLINE UPDATED
           </span>
         );
+      case 'CONFIG_UPDATE':
+        return (
+          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-700 shadow-2xs">
+            <SlidersHorizontal className="w-3 h-3" /> CONFIGURATION UPDATED
+          </span>
+        );
       default:
         return (
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700">

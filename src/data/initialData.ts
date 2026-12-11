@@ -13,6 +13,7 @@ export const BARANGAY_CONFIG: Record<BarangayName, BarangayConfig> = {
     evacuationLead: 'Barangay Captain Rolando Santos',
     alternateHotline: '0917-555-0102',
     emergencyRadioChannel: 'CH 144.750 MHz',
+    residentCenterChangeUnlocked: false,
   },
   Nagsipit: {
     name: 'Nagsipit',
@@ -22,6 +23,7 @@ export const BARANGAY_CONFIG: Record<BarangayName, BarangayConfig> = {
     evacuationLead: 'DRRM Officer Cynthia Ramos',
     alternateHotline: '0918-777-0203',
     emergencyRadioChannel: 'CH 145.250 MHz',
+    residentCenterChangeUnlocked: false,
   },
 };
 

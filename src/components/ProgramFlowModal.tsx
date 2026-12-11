@@ -22,7 +22,7 @@ export const ProgramFlowModal: React.FC<ProgramFlowModalProps> = ({
               <FileText className="w-5 h-5 text-white" />
             </div>
             <div>
-              <h2 className="font-bold text-sm sm:text-base text-white">Program Flow</h2>
+              <h2 className="font-bold text-sm sm:text-base text-white">Help</h2>
               <p className="text-xs text-slate-400">How the System Works</p>
             </div>
           </div>

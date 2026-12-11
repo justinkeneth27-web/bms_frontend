@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { BarangayName, EvacuationCenter, Household } from '../types';
-import { Building, Plus, Users, MapPin, Check, X, AlertCircle, Trash2, ArrowLeft } from 'lucide-react';
+import { Building, Plus, Users, MapPin, Check, X, AlertCircle, Trash2, ArrowLeft, Lock, Unlock } from 'lucide-react';
 
 interface CenterCapacityModalProps {
   barangay: BarangayName;
@@ -9,6 +9,8 @@ interface CenterCapacityModalProps {
   onSaveCenter: (center: EvacuationCenter) => void;
   onDeleteCenter?: (centerId: string) => void;
   onAssignHouseholdCenter: (householdId: string, centerId: string | undefined) => void;
+  residentCenterChangeUnlocked: boolean;
+  onToggleResidentCenterChange: (unlocked: boolean) => Promise<void>;
   onClose: () => void;
 }
 
@@ -19,6 +21,8 @@ export const CenterCapacityModal: React.FC<CenterCapacityModalProps> = ({
   onSaveCenter,
   onDeleteCenter,
   onAssignHouseholdCenter,
+  residentCenterChangeUnlocked,
+  onToggleResidentCenterChange,
   onClose,
 }) => {
   // Always default to Barangay Hall if available, else first center
@@ -29,6 +33,8 @@ export const CenterCapacityModal: React.FC<CenterCapacityModalProps> = ({
   const [selectedCenterId, setSelectedCenterId] = useState<string>(defaultCenter?.id || '');
   const [isAddingNew, setIsAddingNew] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [isSavingResidentLock, setIsSavingResidentLock] = useState(false);
+  const [residentLockError, setResidentLockError] = useState<string | null>(null);
 
   // New center form fields
   const [newName, setNewName] = useState('');
@@ -76,6 +82,18 @@ export const CenterCapacityModal: React.FC<CenterCapacityModalProps> = ({
 
   const isDefaultCenter = (center: EvacuationCenter) => {
     return center.name.trim().toLowerCase() === 'barangay hall';
+  };
+
+  const handleToggleResidentCenterChange = async () => {
+    setIsSavingResidentLock(true);
+    setResidentLockError(null);
+    try {
+      await onToggleResidentCenterChange(!residentCenterChangeUnlocked);
+    } catch (error) {
+      setResidentLockError(error instanceof Error ? error.message : 'Failed to update resident status access.');
+    } finally {
+      setIsSavingResidentLock(false);
+    }
   };
 
   const handleDelete = (center: EvacuationCenter) => {
@@ -189,15 +207,41 @@ export const CenterCapacityModal: React.FC<CenterCapacityModalProps> = ({
               })}
             </div>
 
-            <button
-              type="button"
-              onClick={() => setIsAddingNew(true)}
-              className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer shadow-xs"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>+ Add Evac Center</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleToggleResidentCenterChange}
+                disabled={isSavingResidentLock}
+                className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer border disabled:opacity-60 disabled:cursor-wait ${
+                  residentCenterChangeUnlocked
+                    ? 'bg-amber-100 hover:bg-amber-200 text-amber-900 border-amber-300'
+                    : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
+                }`}
+                title="Allow evacuated residents to change their assigned evacuation center"
+              >
+                {residentCenterChangeUnlocked ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
+                <span>{isSavingResidentLock ? 'Saving...' : residentCenterChangeUnlocked ? 'Lock Resident Status' : 'Unlock Resident Status'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsAddingNew(true)}
+                className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer shadow-xs"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>+ Add Evac Center</span>
+              </button>
+            </div>
           </div>
+          <p className="text-[11px] text-slate-500">
+            {residentCenterChangeUnlocked
+              ? 'Residents can now change their assigned evacuation center.'
+              : 'Residents can choose a center when first evacuating; changing it later is locked.'}
+          </p>
+          {residentLockError && (
+            <p role="alert" className="text-xs font-semibold text-red-600">
+              {residentLockError}
+            </p>
+          )}
 
           {/* Add Center Form */}
           {isAddingNew ? (

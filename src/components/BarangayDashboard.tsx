@@ -4,6 +4,7 @@ import {
   BarangayConfig,
   BarangayName,
   EvacuationCenter,
+  EvacuationVerificationStatus,
   Household,
   NotificationItem,
   OfficialAccount,
@@ -123,12 +124,18 @@ interface BarangayDashboardProps {
   reliefRecords: ReliefDistribution[];
   notifications: NotificationItem[];
   barangayConfigs?: Record<BarangayName, BarangayConfig>;
-  onUpdateBarangayConfig?: (brgy: BarangayName, updates: Partial<BarangayConfig>) => void;
+  onUpdateBarangayConfig?: (brgy: BarangayName, updates: Partial<BarangayConfig>) => Promise<void>;
   logsCount?: number;
   soundEnabled: boolean;
   onToggleSound: () => void;
   onSwitchBarangay: (barangay: BarangayName) => void;
-  onUpdateHouseholdStatus: (householdId: string, status: AlertStatus, note?: string, evacuationCenterId?: string) => void;
+  onUpdateHouseholdStatus: (
+    householdId: string,
+    status: AlertStatus,
+    note?: string,
+    evacuationCenterId?: string,
+    evacuationVerificationStatus?: EvacuationVerificationStatus
+  ) => void;
   onAssignCenter: (householdId: string, centerId: string | undefined) => void;
   onToggleVerification: (householdId: string) => void;
   onDeleteHousehold: (householdId: string) => void;
@@ -240,6 +247,8 @@ export const BarangayDashboard: React.FC<BarangayDashboardProps> = ({
   const [hotlineInput, setHotlineInput] = useState(activeHotline);
   const [leadOfficerInput, setLeadOfficerInput] = useState(activeBarangayConfig.evacuationLead || '');
   const [altHotlineInput, setAltHotlineInput] = useState(activeBarangayConfig.alternateHotline || '');
+  const [isSavingHotline, setIsSavingHotline] = useState(false);
+  const [hotlineSaveError, setHotlineSaveError] = useState<string | null>(null);
 
   // Check if active user is the Primary DRRM Head (Punong Barangay)
   const primaryHeadUsername = OFFICIAL_ACCOUNTS[currentBarangay]?.username?.toLowerCase() || '';
@@ -256,20 +265,29 @@ export const BarangayDashboard: React.FC<BarangayDashboardProps> = ({
     setAltHotlineInput(config.alternateHotline || '');
   }, [currentBarangay, barangayConfigs]);
 
-  const handleSaveHotline = (e: React.FormEvent) => {
+  const handleSaveHotline = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!hotlineInput.trim()) return;
 
-    if (onUpdateBarangayConfig) {
-      onUpdateBarangayConfig(currentBarangay, {
+    setIsSavingHotline(true);
+    setHotlineSaveError(null);
+    try {
+      if (!onUpdateBarangayConfig) {
+        throw new Error('Hotline settings cannot be saved right now.');
+      }
+      await onUpdateBarangayConfig(currentBarangay, {
         hotline: hotlineInput.trim(),
         evacuationLead: leadOfficerInput.trim() || activeBarangayConfig.evacuationLead,
         alternateHotline: altHotlineInput.trim() || undefined,
       });
+      setShowHotlineModal(false);
+      setToastMessage(`Barangay ${currentBarangay} DRRM Hotline saved.`);
+      setTimeout(() => setToastMessage(null), 3000);
+    } catch (error) {
+      setHotlineSaveError(error instanceof Error ? error.message : 'Failed to save hotline settings.');
+    } finally {
+      setIsSavingHotline(false);
     }
-    setShowHotlineModal(false);
-    setToastMessage(`Barangay ${currentBarangay} DRRM Hotline updated!`);
-    setTimeout(() => setToastMessage(null), 3000);
   };
   // Navigation & Sidebar drawer
   const [activeNavTab, setActiveNavTab] = useState<'dashboard' | 'directory' | 'centers' | 'relief'>('dashboard');
@@ -711,7 +729,7 @@ export const BarangayDashboard: React.FC<BarangayDashboardProps> = ({
           className="w-full flex items-center space-x-2.5 px-3 py-2 text-slate-400 hover:bg-slate-800 hover:text-white rounded-lg text-xs font-semibold transition-colors cursor-pointer group"
         >
           <FileText className="w-4 h-4 text-blue-400 group-hover:text-blue-300" />
-          <span>Program Flow</span>
+          <span>Help</span>
         </button>
 
         <button
@@ -1225,13 +1243,85 @@ export const BarangayDashboard: React.FC<BarangayDashboardProps> = ({
                                     NEED EVACUATE
                                   </span>
                                 ) : isModerate ? (
-                                  <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider bg-amber-500 text-white inline-block shadow-2xs">
-                                    EVACUATED
+                                  <span
+                                  className={`px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider text-white inline-block shadow-2xs ${
+                                    hh.evacuationVerificationStatus === 'Verified'
+                                      ? 'bg-emerald-600'
+                                      : hh.evacuationVerificationStatus === 'Needs Follow-up'
+                                        ? 'bg-red-600'
+                                        : 'bg-amber-500'
+                                  }`}
+                                  >
+                                  {hh.evacuationVerificationStatus === 'Verified'
+                                    ? 'VERIFIED EVACUATED'
+                                    : hh.evacuationVerificationStatus === 'Needs Follow-up'
+                                      ? 'FOLLOW-UP NEEDED'
+                                      : hh.evacuationVerificationStatus === 'Pending'
+                                        ? 'REPORTED EVACUATED'
+                                        : 'EVACUATED • UNCONFIRMED'}
                                   </span>
                                 ) : (
                                   <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider bg-emerald-600 text-white inline-block shadow-2xs">
                                     SAFE
                                   </span>
+                                )}
+                                {isModerate && (
+                                  <div
+                                    className="mt-1.5 flex flex-col items-start gap-1"
+                                    onClick={(e) => e.stopPropagation()}
+                                  >
+                                    <span
+                                      className={`text-[10px] font-semibold ${
+                                        hh.evacuationVerificationStatus === 'Verified'
+                                          ? 'text-emerald-700'
+                                          : hh.evacuationVerificationStatus === 'Needs Follow-up'
+                                            ? 'text-red-600'
+                                            : 'text-amber-700'
+                                      }`}
+                                    >
+                                      {hh.evacuationVerificationStatus === 'Verified'
+                                        ? 'Barangay confirmed'
+                                        : hh.evacuationVerificationStatus === 'Needs Follow-up'
+                                          ? 'Needs follow-up'
+                                          : hh.evacuationVerificationStatus === 'Pending'
+                                            ? 'Awaiting confirmation'
+                                            : 'No confirmation recorded'}
+                                    </span>
+                                    {hh.evacuationVerificationStatus !== 'Verified' && (
+                                      <div className="flex gap-1">
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            onUpdateHouseholdStatus(
+                                              hh.id,
+                                              'MODERATE',
+                                              hh.statusNote,
+                                              hh.evacuationCenterId,
+                                              'Verified'
+                                            )
+                                          }
+                                          className="px-1.5 py-0.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-[9px] font-bold"
+                                        >
+                                          Confirm
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            onUpdateHouseholdStatus(
+                                              hh.id,
+                                              'MODERATE',
+                                              hh.statusNote,
+                                              hh.evacuationCenterId,
+                                              'Needs Follow-up'
+                                            )
+                                          }
+                                          className="px-1.5 py-0.5 rounded bg-amber-100 hover:bg-amber-200 text-amber-800 text-[9px] font-bold"
+                                        >
+                                          Follow up
+                                        </button>
+                                      </div>
+                                    )}
+                                  </div>
                                 )}
                               </td>
 
@@ -1425,7 +1515,7 @@ export const BarangayDashboard: React.FC<BarangayDashboardProps> = ({
                   }`}
                 >
                   <p className="text-[10px] font-bold text-amber-600 uppercase tracking-tight flex items-center justify-between">
-                    <span>Evacuated</span>
+                    <span>Evacuation Reports</span>
                     <span className="w-2 h-2 rounded-full bg-amber-400"></span>
                   </p>
                   <p className="text-2xl font-black text-amber-500 mt-0.5">{moderateCount}</p>
@@ -1965,7 +2055,9 @@ export const BarangayDashboard: React.FC<BarangayDashboardProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => setShowHotlineModal(false)}
+                onClick={() => {
+                  if (!isSavingHotline) setShowHotlineModal(false);
+                }}
                 className="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white flex items-center justify-center transition cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -1974,6 +2066,11 @@ export const BarangayDashboard: React.FC<BarangayDashboardProps> = ({
 
             {/* Form Body */}
             <form onSubmit={handleSaveHotline} className="p-5 space-y-4">
+              {hotlineSaveError && (
+                <div role="alert" className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs font-semibold">
+                  {hotlineSaveError}
+                </div>
+              )}
               <div>
                 <label className="block text-xs font-bold text-slate-700 uppercase tracking-tight mb-1">
                   Primary Emergency Hotline *
@@ -2022,16 +2119,18 @@ export const BarangayDashboard: React.FC<BarangayDashboardProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowHotlineModal(false)}
+                  disabled={isSavingHotline}
                   className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-bold transition cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white rounded-lg text-xs font-bold transition flex items-center gap-1.5 shadow-sm cursor-pointer"
+                  disabled={isSavingHotline}
+                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 active:bg-blue-800 disabled:opacity-60 disabled:cursor-wait text-white rounded-lg text-xs font-bold transition flex items-center gap-1.5 shadow-sm cursor-pointer"
                 >
                   <Save className="w-3.5 h-3.5" />
-                  <span>Save Hotline Settings</span>
+                  <span>{isSavingHotline ? 'Saving...' : 'Save Hotline Settings'}</span>
                 </button>
               </div>
             </form>

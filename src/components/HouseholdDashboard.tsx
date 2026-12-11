@@ -58,6 +58,10 @@ export const HouseholdDashboard: React.FC<HouseholdDashboardProps> = ({
   }, [household.status, household.statusNote, household.evacuationCenterId]);
 
   const barangayInfo = barangayConfig || BARANGAY_CONFIG[household.barangay];
+  const canChangeEvacuationCenter =
+    currentStatus !== 'MODERATE' ||
+    !household.evacuationCenterId ||
+    barangayConfig?.residentCenterChangeUnlocked === true;
 
   const handleSelectStatus = (newStatus: AlertStatus, defaultNote: string, centerId?: string) => {
     setCurrentStatus(newStatus);
@@ -72,7 +76,9 @@ export const HouseholdDashboard: React.FC<HouseholdDashboardProps> = ({
     };
 
     setFeedbackMessage(
-      `Status updated to "${labels[newStatus]}" — Automatically synced to Barangay ${household.barangay} Dashboard.`
+      newStatus === 'MODERATE'
+        ? `Evacuation reported to Barangay ${household.barangay}. Staff will confirm your arrival.`
+        : `Status updated to "${labels[newStatus]}" — Automatically synced to Barangay ${household.barangay} Dashboard.`
     );
 
     setTimeout(() => {
@@ -107,12 +113,23 @@ export const HouseholdDashboard: React.FC<HouseholdDashboardProps> = ({
           bgClass: 'bg-red-50',
         };
       case 'MODERATE':
+        const verificationStatus = household.evacuationVerificationStatus;
         return {
-          label: 'Evacuated',
-          badgeText: '🏢 Evacuated to Center',
-          badgeClass: 'bg-blue-600 text-white',
-          borderClass: 'border-blue-500',
-          bgClass: 'bg-blue-50',
+          label: verificationStatus === 'Verified'
+            ? 'Verified Evacuated'
+            : verificationStatus === 'Needs Follow-up'
+              ? 'Follow-up Needed'
+              : 'Awaiting Confirmation',
+          badgeText: verificationStatus === 'Verified'
+            ? '✅ Evacuation Confirmed'
+            : verificationStatus === 'Needs Follow-up'
+              ? '⚠️ Barangay Follow-up Needed'
+              : verificationStatus === 'Pending'
+                ? '⏳ Reported • Pending Confirmation'
+                : '🏢 Evacuation Status • Unconfirmed',
+          badgeClass: verificationStatus === 'Verified' ? 'bg-emerald-600 text-white' : 'bg-amber-500 text-white',
+          borderClass: verificationStatus === 'Verified' ? 'border-emerald-500' : 'border-amber-500',
+          bgClass: verificationStatus === 'Verified' ? 'bg-emerald-50' : 'bg-amber-50',
         };
       case 'SAFE':
       default:
@@ -322,7 +339,9 @@ export const HouseholdDashboard: React.FC<HouseholdDashboardProps> = ({
             <button
               type="button"
               id="btn-status-evacuated"
+              disabled={!canChangeEvacuationCenter}
               onClick={() => {
+                if (!canChangeEvacuationCenter) return;
                 if (barangayCenters.length === 0) {
                   handleSelectStatus('MODERATE', 'Relocated to evacuation shelter / safe zone');
                 } else {
@@ -333,13 +352,41 @@ export const HouseholdDashboard: React.FC<HouseholdDashboardProps> = ({
                 currentStatus === 'MODERATE'
                   ? 'bg-blue-600 text-white border-blue-400 shadow-lg shadow-blue-600/30 ring-2 ring-blue-400/40'
                   : 'bg-slate-900 text-blue-400 border-blue-500/40 hover:bg-blue-950/60 hover:border-blue-400'
-              }`}
+              } ${!canChangeEvacuationCenter ? 'cursor-not-allowed opacity-75' : ''}`}
+              title={!canChangeEvacuationCenter ? 'Center changes are locked by the barangay.' : undefined}
             >
               <Building className="w-6 h-6 text-blue-300" />
               <span className="uppercase tracking-wider text-base">Evacuated</span>
-              <span className="text-[11px] font-normal opacity-90">Select evacuation shelter</span>
+              <span className="text-[11px] font-normal opacity-90">
+                {!canChangeEvacuationCenter
+                  ? 'Center changes locked by barangay'
+                  : currentStatus === 'MODERATE' && household.evacuationCenterId
+                    ? 'Change evacuation shelter'
+                    : 'Select evacuation shelter'}
+              </span>
             </button>
           </div>
+
+          {currentStatus === 'MODERATE' && (
+            <div
+              role="status"
+              className={`p-3 rounded-xl border text-xs font-medium ${
+                household.evacuationVerificationStatus === 'Verified'
+                  ? 'bg-emerald-950/60 border-emerald-700 text-emerald-200'
+                  : household.evacuationVerificationStatus === 'Needs Follow-up'
+                    ? 'bg-amber-950/60 border-amber-700 text-amber-200'
+                    : 'bg-amber-950/60 border-amber-700 text-amber-200'
+              }`}
+            >
+              {household.evacuationVerificationStatus === 'Verified'
+                ? 'Barangay staff confirmed your evacuation.'
+                : household.evacuationVerificationStatus === 'Needs Follow-up'
+                  ? 'Barangay staff could not confirm your arrival yet and will follow up.'
+                  : household.evacuationVerificationStatus === 'Pending'
+                    ? 'Your evacuation report was sent to the barangay and is awaiting staff confirmation.'
+                    : 'The barangay has not recorded confirmation of your evacuation yet.'}
+            </div>
+          )}
 
           {/* Evacuation Center Dropdown when Resident clicks Evacuated */}
           {showEvacCenterPicker && barangayCenters.length > 0 && (
@@ -365,9 +412,6 @@ export const HouseholdDashboard: React.FC<HouseholdDashboardProps> = ({
                   onChange={(e) => {
                     const val = e.target.value;
                     setSelectedCenterId(val);
-                    if (val) {
-                      handleConfirmEvacuatedCenter(val);
-                    }
                   }}
                   className="flex-1 px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 text-xs font-semibold focus:border-blue-500 focus:ring-2 focus:ring-blue-500/30 outline-none cursor-pointer"
                 >

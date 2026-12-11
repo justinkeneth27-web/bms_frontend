@@ -6,6 +6,7 @@ import {
   BarangayConfig,
   BarangayName,
   EvacuationCenter,
+  EvacuationVerificationStatus,
   Household,
   HouseholdAccount,
   LogActionType,
@@ -841,7 +842,13 @@ export default function App() {
 
   // Handler for applying real-time status synchronization from resident actions across tabs / devices
   const applyHouseholdStatusSync = useCallback(
-    (householdId: string, status: AlertStatus, note?: string, evacuationCenterId?: string) => {
+    (
+      householdId: string,
+      status: AlertStatus,
+      note?: string,
+      evacuationCenterId?: string,
+      evacuationVerificationStatus?: EvacuationVerificationStatus
+    ) => {
       const nowIso = new Date().toISOString().replace('T', ' ').substring(0, 19);
       let changedTarget: Household | null = null;
 
@@ -859,7 +866,9 @@ export default function App() {
         if (
           target.status === status &&
           (note === undefined || target.statusNote === note) &&
-          target.evacuationCenterId === nextCenterId
+          target.evacuationCenterId === nextCenterId &&
+          (evacuationVerificationStatus === undefined ||
+            target.evacuationVerificationStatus === evacuationVerificationStatus)
         ) {
           return prev;
         }
@@ -879,6 +888,9 @@ export default function App() {
           status,
           statusNote: effectiveNote,
           evacuationCenterId: nextCenterId,
+          evacuationVerificationStatus:
+            evacuationVerificationStatus ??
+            (status === 'MODERATE' ? target.evacuationVerificationStatus || 'Pending' : 'Not Reported'),
           lastStatusUpdate: nowIso,
         };
 
@@ -987,7 +999,13 @@ export default function App() {
       }
 
       if (data.type === 'HOUSEHOLD_STATUS_UPDATED') {
-        applyHouseholdStatusSync(data.householdId, data.status, data.note, data.evacuationCenterId);
+        applyHouseholdStatusSync(
+          data.householdId,
+          data.status,
+          data.note,
+          data.evacuationCenterId,
+          data.evacuationVerificationStatus
+        );
       } else if (data.type === 'BROADCAST_STATUS_UPDATED') {
         applyBroadcastStatusSync(data.barangay, data.status, data.note);
       } else if (data.type === 'BARANGAY_CONFIG_UPDATED' && data.barangay && data.updates) {
@@ -1678,7 +1696,8 @@ export default function App() {
     householdId: string,
     status: AlertStatus,
     note?: string,
-    evacuationCenterId?: string
+    evacuationCenterId?: string,
+    evacuationVerificationStatus?: EvacuationVerificationStatus
   ) => {
     const nowIso = new Date().toISOString().replace('T', ' ').substring(0, 19);
     let targetHousehold: Household | undefined;
@@ -1702,12 +1721,20 @@ export default function App() {
 
       const resolvedCenterId =
         evacuationCenterId !== undefined ? (evacuationCenterId || undefined) : target.evacuationCenterId;
+      const nextEvacuationVerificationStatus =
+        evacuationVerificationStatus ??
+        (status === 'MODERATE'
+          ? isOfficialLoggedIn && target.status === 'MODERATE'
+            ? target.evacuationVerificationStatus || 'Pending'
+            : 'Pending'
+          : 'Not Reported');
 
       const updated: Household = {
         ...target,
         status,
         statusNote: effectiveNote,
         evacuationCenterId: resolvedCenterId,
+        evacuationVerificationStatus: nextEvacuationVerificationStatus,
         lastStatusUpdate: nowIso,
         ...(status === 'SAFE' ? { verificationStatus: 'Verified' as const } : {}),
       };
@@ -1763,6 +1790,13 @@ export default function App() {
       status,
       note: effectiveNote,
       evacuationCenterId: evacuationCenterId !== undefined ? evacuationCenterId : undefined,
+      evacuationVerificationStatus:
+        evacuationVerificationStatus ??
+        (status === 'MODERATE'
+          ? isOfficialLoggedIn && hh?.status === 'MODERATE'
+            ? hh.evacuationVerificationStatus || 'Pending'
+            : 'Pending'
+          : 'Not Reported'),
       sourceTabId: tabIdRef.current,
       timestamp: Date.now(),
     };
@@ -1796,7 +1830,15 @@ export default function App() {
           name: isOfficialLoggedIn && currentOfficial.officialName ? currentOfficial.officialName : (targetHH?.headOfFamily || 'Resident'),
           role: isOfficialLoggedIn && currentOfficial.position ? currentOfficial.position : 'Resident (Self-Reported)',
         },
-        status === 'SAFE' ? 'Verified' : undefined
+        status === 'SAFE' ? 'Verified' : undefined,
+        isOfficialLoggedIn
+          ? evacuationVerificationStatus ??
+            (status === 'MODERATE'
+              ? hh?.status === 'MODERATE'
+                ? hh.evacuationVerificationStatus || 'Pending'
+                : 'Pending'
+              : 'Not Reported')
+          : undefined
       )
       .then((savedHH) => {
         if (savedHH) {
@@ -1811,6 +1853,7 @@ export default function App() {
                   status: h.status,
                   statusNote: h.statusNote,
                   evacuationCenterId: h.evacuationCenterId,
+                  evacuationVerificationStatus: h.evacuationVerificationStatus,
                   verificationStatus: h.verificationStatus || savedHH.verificationStatus,
                 };
               }
@@ -2384,13 +2427,18 @@ export default function App() {
   };
 
   // Update Barangay Config (Hotline, Lead Officer, etc.)
-  const handleUpdateBarangayConfig = (brgy: BarangayName, updates: Partial<BarangayConfig>) => {
+  const handleUpdateBarangayConfig = async (brgy: BarangayName, updates: Partial<BarangayConfig>) => {
+    const savedConfig = await laravelApi.updateBarangayConfig(brgy, updates, {
+      name: currentOfficial ? currentOfficial.officialName : undefined,
+      role: currentOfficial ? currentOfficial.position : undefined,
+    });
+
     setBarangayConfigs((prev) => {
       const updated = {
         ...prev,
         [brgy]: {
           ...prev[brgy],
-          ...updates,
+          ...savedConfig,
         },
       };
       try {
@@ -2403,16 +2451,16 @@ export default function App() {
 
     // Update local audit log UI immediately (backend BarangayConfigController::update records the DB audit log)
     const entry = buildAuditLog({
-      actionType: 'HOTLINE_UPDATE',
+      actionType: 'CONFIG_UPDATE',
       actorName: currentOfficial ? currentOfficial.officialName : 'DRRM Admin',
       actorRole: currentOfficial ? currentOfficial.position : 'DRRM Official',
       barangay: brgy,
       target: `Brgy. ${brgy} DRRM Configuration`,
-      details: `Updated Barangay ${brgy} hotline config: ${JSON.stringify(updates)}`,
+      details: `Updated Barangay ${brgy} configuration: ${JSON.stringify(updates)}`,
     });
     setAuditLogs((prev) => [entry, ...prev]);
 
-    // Cross-tab BroadcastChannel & storage sync for hotline/config updates
+    // Cross-tab BroadcastChannel & storage sync for barangay config updates
     const configSyncData = {
       syncId: `cfg_${brgy}_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
       type: 'BARANGAY_CONFIG_UPDATED',
@@ -2432,15 +2480,6 @@ export default function App() {
       // ignore
     }
 
-    // Automatically persist config updates to PostgreSQL database
-    laravelApi
-      .updateBarangayConfig(brgy, updates, {
-        name: currentOfficial ? currentOfficial.officialName : undefined,
-        role: currentOfficial ? currentOfficial.position : undefined,
-      })
-      .catch((err) => {
-        console.warn('Backend barangay config update note:', err);
-      });
   };
 
   return (
@@ -2707,6 +2746,10 @@ export default function App() {
           onSaveCenter={handleSaveCenter}
           onDeleteCenter={handleDeleteCenter}
           onAssignHouseholdCenter={handleAssignCenter}
+          residentCenterChangeUnlocked={barangayConfigs[currentBarangay]?.residentCenterChangeUnlocked ?? false}
+          onToggleResidentCenterChange={(unlocked) =>
+            handleUpdateBarangayConfig(currentBarangay, { residentCenterChangeUnlocked: unlocked })
+          }
           onClose={() => setShowCentersModal(false)}
         />
       )}

@@ -8,6 +8,7 @@ import {
   BarangayConfig,
   BarangayName,
   EvacuationCenter,
+  EvacuationVerificationStatus,
   Household,
   HouseholdAccount,
   OfficialAccount,
@@ -416,7 +417,8 @@ export const laravelApi = {
     statusNote?: string,
     evacuationCenterId?: string,
     officerInfo?: { name?: string; role?: string },
-    verificationStatus?: 'Pending' | 'Verified'
+    verificationStatus?: 'Pending' | 'Verified',
+    evacuationVerificationStatus?: EvacuationVerificationStatus
   ): Promise<Household> {
     const res = await fetch(`${API_BASE_URL}/households/${encodeURIComponent(id)}/status`, {
       method: 'PATCH',
@@ -426,6 +428,7 @@ export const laravelApi = {
         statusNote,
         evacuationCenterId,
         verificationStatus: verificationStatus || (status === 'SAFE' ? 'Verified' : undefined),
+        evacuationVerificationStatus,
         officerName: officerInfo?.name,
         officerRole: officerInfo?.role,
       }),
@@ -571,7 +574,11 @@ export const laravelApi = {
   // --------------------------------------------------------------------------
 
   async getBarangayConfigs(): Promise<Record<BarangayName, BarangayConfig>> {
-    const res = await fetch(`${API_BASE_URL}/barangay-configs`, { credentials: 'omit', headers: getHeaders() });
+    const res = await fetch(`${API_BASE_URL}/barangay-configs`, {
+      credentials: 'omit',
+      cache: 'no-store',
+      headers: getHeaders(),
+    });
     throwIfUnauthorized(res, 'Failed to fetch barangay configurations');
     const data = await res.json();
     return data.data || {};

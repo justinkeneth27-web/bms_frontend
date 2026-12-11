@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { BarangayName, EvacuationCenter, Household, ReliefDistribution } from '../types';
-import { Package, Plus, X, Calendar, User, CheckCircle, ArrowLeft } from 'lucide-react';
+import { Package, Plus, X, Calendar, User, CheckCircle, ArrowLeft, Search } from 'lucide-react';
 
 interface ReliefDistributionModalProps {
   barangay: BarangayName;
@@ -31,6 +31,8 @@ export const ReliefDistributionModal: React.FC<ReliefDistributionModalProps> = (
     barangay === 'Buang' ? 'Hon. Rolando M. Santos' : 'Hon. Cynthia P. Ramos'
   );
   const [notes, setNotes] = useState('');
+  const [isSearching, setIsSearching] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
 
   const selectedHousehold = households.find((h) => h.id === selectedHouseholdId);
   const assignedCenter = selectedHousehold?.evacuationCenterId
@@ -45,6 +47,17 @@ export const ReliefDistributionModal: React.FC<ReliefDistributionModalProps> = (
     : `Barangay ${barangay} DRRM Desk`;
 
   const currentRecords = reliefRecords.filter((r) => r.barangay === barangay);
+  const filteredRecords = currentRecords.filter((record) =>
+    [
+      record.recipientName,
+      record.purok,
+      record.item,
+      record.qty,
+      record.location,
+      record.officerName,
+      record.timestamp,
+    ].some((value) => value.toLowerCase().includes(searchQuery.trim().toLowerCase()))
+  );
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -121,18 +134,55 @@ export const ReliefDistributionModal: React.FC<ReliefDistributionModalProps> = (
         </div>
 
         <div className="p-6 overflow-y-auto flex-1 space-y-6">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <h3 className="font-bold text-slate-800 text-sm">
               Relief Records ({currentRecords.length} Distributions)
             </h3>
-            <button
-              type="button"
-              onClick={() => setIsLoggingNew(!isLoggingNew)}
-              className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition shadow-xs cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>{isLoggingNew ? 'Close Form' : '+ Record New Relief Distribution'}</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              {isSearching && (
+                <div className="relative">
+                  <input
+                    type="search"
+                    autoFocus
+                    aria-label="Search relief records"
+                    placeholder="Search relief records..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    className="w-48 sm:w-56 pl-3 pr-8 py-1.5 bg-white border border-slate-300 rounded-lg text-xs focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                      aria-label="Clear search"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setIsSearching(!isSearching);
+                  setSearchQuery('');
+                }}
+                className="px-3.5 py-1.5 bg-white hover:bg-slate-50 text-slate-700 rounded-xl text-xs font-bold flex items-center gap-1.5 transition border border-slate-300 cursor-pointer"
+                aria-label={isSearching ? 'Close search' : 'Search relief records'}
+              >
+                {isSearching ? <X className="w-3.5 h-3.5" /> : <Search className="w-3.5 h-3.5" />}
+                <span>{isSearching ? 'Close' : 'Search'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsLoggingNew(!isLoggingNew)}
+                className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition shadow-xs cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>{isLoggingNew ? 'Close Form' : '+ Record New Relief Distribution'}</span>
+              </button>
+            </div>
           </div>
 
           {/* New Relief Form */}
@@ -268,14 +318,16 @@ export const ReliefDistributionModal: React.FC<ReliefDistributionModalProps> = (
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {currentRecords.length === 0 ? (
+                {filteredRecords.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="p-6 text-center text-slate-400">
-                      No relief distributions recorded today.
+                      {searchQuery.trim()
+                        ? 'No relief distributions match your search.'
+                        : 'No relief distributions recorded today.'}
                     </td>
                   </tr>
                 ) : (
-                  currentRecords.map((r) => (
+                  filteredRecords.map((r) => (
                     <tr key={r.id} className="hover:bg-slate-50">
                       <td className="p-3 font-bold text-slate-900">
                         {r.recipientName}

@@ -104,16 +104,19 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
         ringAnimation = `<div class="absolute -inset-2 rounded-full border-2 border-red-500 animate-ping opacity-75"></div>`;
       } else if (status === 'MODERATE') {
         bg = '#d97706'; // Amber/Yellow
-        text = 'HELP';
+        text = 'EVACUATED';
         ringAnimation = `<div class="absolute -inset-1 rounded-full border border-amber-400 animate-pulse"></div>`;
       }
 
       const highlightRing = isHighlighted ? 'ring-4 ring-blue-500 scale-110' : 'ring-2 ring-white';
+      const iconWidth = status === 'MODERATE' ? 88 : 32;
+      const iconShape = status === 'MODERATE' ? 'rounded-xl' : 'rounded-full';
+      const fontSize = status === 'MODERATE' ? '8px' : '9px';
 
       const html = `
         <div class="relative flex items-center justify-center transition-transform hover:scale-125 cursor-pointer">
           ${ringAnimation}
-          <div style="background-color: ${bg};" class="w-8 h-8 rounded-full flex flex-col items-center justify-center shadow-lg text-white font-bold text-[9px] leading-none ${highlightRing}">
+          <div style="background-color: ${bg}; width: ${iconWidth}px; height: 32px; font-size: ${fontSize};" class="${iconShape} flex items-center justify-center shadow-lg text-white font-bold leading-none ${highlightRing}">
             <span>${text}</span>
             <div class="w-2 h-2 absolute -bottom-1 rotate-45" style="background-color: ${bg};"></div>
           </div>
@@ -123,8 +126,8 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
       return L.divIcon({
         className: 'custom-map-pin',
         html,
-        iconSize: [32, 32],
-        iconAnchor: [16, 32],
+        iconSize: [iconWidth, 32],
+        iconAnchor: [iconWidth / 2, 32],
         popupAnchor: [0, -32],
       });
     };

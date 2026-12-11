@@ -2,6 +2,8 @@ export type BarangayName = 'Buang' | 'Nagsipit';
 
 export type AlertStatus = 'SAFE' | 'MODERATE' | 'EMERGENCY';
 
+export type EvacuationVerificationStatus = 'Not Reported' | 'Pending' | 'Verified' | 'Needs Follow-up';
+
 export type SpecialCategory = 'Senior' | 'PWD' | 'Infant' | 'Pregnant' | 'Medical' | 'None';
 
 export interface FamilyMember {
@@ -31,6 +33,7 @@ export interface Household {
   };
   status: AlertStatus;
   statusNote?: string;
+  evacuationVerificationStatus?: EvacuationVerificationStatus;
   evacuationCenterId?: string;
   verificationStatus: 'Pending' | 'Verified';
   specialNeeds: SpecialCategory[];
@@ -113,6 +116,7 @@ export type LogActionType =
   | 'CENTER_ASSIGNED'
   | 'RELIEF_DISTRIBUTED'
   | 'VERIFICATION_TOGGLE'
+  | 'CONFIG_UPDATE'
   | 'HOTLINE_UPDATE'
   | 'PASSWORD_RESET'
   | 'SECURITY_ALERT';
@@ -125,6 +129,7 @@ export interface BarangayConfig {
   evacuationLead: string;
   alternateHotline?: string;
   emergencyRadioChannel?: string;
+  residentCenterChangeUnlocked: boolean;
 }
 
 export interface AuditLogEntry {
