@@ -12,6 +12,7 @@ import {
   Household,
   HouseholdAccount,
   OfficialAccount,
+  ReliefBatch,
   ReliefDistribution,
 } from '../types';
 
@@ -369,7 +370,11 @@ export const laravelApi = {
 
   async getHouseholds(params?: { barangay?: string; purok?: string; status?: string; search?: string }): Promise<Household[]> {
     const query = params ? '?' + new URLSearchParams(params as Record<string, string>).toString() : '';
-    const res = await fetch(`${API_BASE_URL}/households${query}`, { credentials: 'omit', headers: getHeaders() });
+    const res = await fetch(`${API_BASE_URL}/households${query}`, {
+      credentials: 'omit',
+      cache: 'no-store',
+      headers: getHeaders(),
+    });
     throwIfUnauthorized(res, `Failed to fetch households: ${res.statusText}`);
     const data = await res.json();
     return data.data;
@@ -549,8 +554,39 @@ export const laravelApi = {
     return data.data;
   },
 
+  async getReliefBatches(barangay: BarangayName): Promise<ReliefBatch[]> {
+    const query = `?barangay=${encodeURIComponent(barangay)}`;
+    const res = await fetch(`${API_BASE_URL}/relief-batches${query}`, {
+      credentials: 'omit',
+      headers: getHeaders(),
+    });
+    throwIfUnauthorized(res, 'Failed to fetch relief batches');
+    const data = await res.json();
+    if (!data.success || !Array.isArray(data.data)) {
+      throw new Error(data.message || 'Failed to fetch relief batches');
+    }
+    return data.data;
+  },
+
+  async createReliefBatch(payload: {
+    barangay: BarangayName;
+    name: string;
+  }): Promise<ReliefBatch> {
+    const res = await fetch(`${API_BASE_URL}/relief-batches`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.success) {
+      throw new Error(data.message || 'Failed to create relief batch');
+    }
+    return data.data;
+  },
+
   async createReliefDistribution(payload: {
     householdId: string;
+    batchId: string;
     item: string;
     qty: string;
     location: string;

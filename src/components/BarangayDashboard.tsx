@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertStatus,
   BarangayConfig,
@@ -39,6 +40,7 @@ import {
   Layers,
   CheckCircle2,
   Clock,
+  ChevronDown,
   ChevronRight,
   ShieldAlert,
   ClipboardList,
@@ -298,6 +300,8 @@ export const BarangayDashboard: React.FC<BarangayDashboardProps> = ({
   const [statusFilter, setStatusFilter] = useState<'ALL' | AlertStatus>('ALL');
   const [evacuationFilter, setEvacuationFilter] = useState<'ALL' | 'ASSIGNED' | 'UNASSIGNED'>('ALL');
   const [specialFilter, setSpecialFilter] = useState<'ANY' | SpecialCategory>('ANY');
+  const [statusDropdownHouseholdId, setStatusDropdownHouseholdId] = useState<string | null>(null);
+  const [statusDropdownPosition, setStatusDropdownPosition] = useState<{ top: number; left: number } | null>(null);
 
   // Notification dropdown
   const [showNotifications, setShowNotifications] = useState(false);
@@ -570,6 +574,66 @@ export const BarangayDashboard: React.FC<BarangayDashboardProps> = ({
     });
   }, [barangayHouseholds, searchQuery, statusFilter, evacuationFilter, specialFilter]);
 
+  const statusDropdownHousehold = filteredHouseholds.find((hh) => hh.id === statusDropdownHouseholdId);
+
+  const closeStatusDropdown = () => {
+    setStatusDropdownHouseholdId(null);
+    setStatusDropdownPosition(null);
+  };
+
+  const toggleStatusDropdown = (event: React.MouseEvent<HTMLButtonElement>, householdId: string) => {
+    if (statusDropdownHouseholdId === householdId) {
+      closeStatusDropdown();
+      return;
+    }
+
+    const menuHeight = 104;
+    const menuWidth = 144;
+    const triggerRect = event.currentTarget.getBoundingClientRect();
+    const fitsBelow = triggerRect.bottom + menuHeight + 8 <= window.innerHeight;
+    const requestedTop = fitsBelow ? triggerRect.bottom + 4 : triggerRect.top - menuHeight - 4;
+    const maxTop = Math.max(8, window.innerHeight - menuHeight - 8);
+    const maxLeft = Math.max(8, window.innerWidth - menuWidth - 8);
+
+    setStatusDropdownPosition({
+      top: Math.max(8, Math.min(requestedTop, maxTop)),
+      left: Math.max(8, Math.min(triggerRect.left, maxLeft)),
+    });
+    setStatusDropdownHouseholdId(householdId);
+  };
+
+  useEffect(() => {
+    if (!statusDropdownHouseholdId) return;
+
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      const target = event.target;
+      if (
+        target instanceof Element &&
+        (target.closest('[data-status-dropdown-trigger]') || target.closest('[data-status-menu]'))
+      ) {
+        return;
+      }
+      closeStatusDropdown();
+    };
+    const closeOnViewportChange = () => closeStatusDropdown();
+
+    document.addEventListener('pointerdown', closeOnOutsideClick);
+    window.addEventListener('scroll', closeOnViewportChange, true);
+    window.addEventListener('resize', closeOnViewportChange);
+
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsideClick);
+      window.removeEventListener('scroll', closeOnViewportChange, true);
+      window.removeEventListener('resize', closeOnViewportChange);
+    };
+  }, [statusDropdownHouseholdId]);
+
+  useEffect(() => {
+    if (statusDropdownHouseholdId && !statusDropdownHousehold) {
+      closeStatusDropdown();
+    }
+  }, [statusDropdownHouseholdId, statusDropdownHousehold]);
+
   // Metric Totals
   const totalHouseholdsCount = barangayHouseholds.length;
   const needEvacCount = barangayHouseholds.filter((h) => getEffectiveStatus(h) === 'EMERGENCY').length;
@@ -577,6 +641,11 @@ export const BarangayDashboard: React.FC<BarangayDashboardProps> = ({
   const safeCount = barangayHouseholds.filter((h) => getEffectiveStatus(h) === 'SAFE').length;
   const totalPopulation = barangayHouseholds.reduce((acc, h) => acc + h.numberOfMembers, 0);
   const pwdAndSpecialCount = barangayHouseholds.filter((h) => h.specialNeeds.length > 0).length;
+  const isPopulationFilterActive =
+    !searchQuery.trim() &&
+    statusFilter === 'ALL' &&
+    evacuationFilter === 'ALL' &&
+    specialFilter === 'ANY';
 
   const handleResetFilters = () => {
     setSearchQuery('');
@@ -1193,6 +1262,8 @@ export const BarangayDashboard: React.FC<BarangayDashboardProps> = ({
                           const effectiveStatus = getEffectiveStatus(hh);
                           const isEmergency = effectiveStatus === 'EMERGENCY';
                           const isModerate = effectiveStatus === 'MODERATE';
+                          const needsEvacuationConfirmation =
+                            isModerate && hh.evacuationVerificationStatus !== 'Verified';
 
                           return (
                             <tr
@@ -1238,7 +1309,23 @@ export const BarangayDashboard: React.FC<BarangayDashboardProps> = ({
                               </td>
 
                               <td className="px-3 py-2.5">
-                                {isEmergency ? (
+                                {isModerate && hh.evacuationVerificationStatus === 'Pending' ? (
+                                  <div className="relative inline-block" onClick={(event) => event.stopPropagation()}>
+                                    <button
+                                      type="button"
+                                      aria-label={`Choose status for ${hh.headOfFamily}`}
+                                      aria-haspopup="menu"
+                                      aria-controls={`status-menu-${hh.id}`}
+                                      aria-expanded={statusDropdownHouseholdId === hh.id}
+                                      data-status-dropdown-trigger
+                                      onClick={(event) => toggleStatusDropdown(event, hh.id)}
+                                      className="flex w-32 items-center justify-between rounded-md border border-amber-300 bg-white px-2 py-1 text-[10px] font-semibold text-slate-700 outline-none hover:bg-amber-50 focus:ring-2 focus:ring-amber-400 dark:border-amber-700 dark:bg-slate-900 dark:text-slate-100 dark:hover:bg-slate-800"
+                                    >
+                                      <span>Set status...</span>
+                                      <ChevronDown className="h-3 w-3" />
+                                    </button>
+                                  </div>
+                                ) : isEmergency ? (
                                   <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider bg-red-600 text-white inline-block shadow-2xs">
                                     NEED EVACUATE
                                   </span>
@@ -1256,16 +1343,14 @@ export const BarangayDashboard: React.FC<BarangayDashboardProps> = ({
                                     ? 'VERIFIED EVACUATED'
                                     : hh.evacuationVerificationStatus === 'Needs Follow-up'
                                       ? 'FOLLOW-UP NEEDED'
-                                      : hh.evacuationVerificationStatus === 'Pending'
-                                        ? 'REPORTED EVACUATED'
-                                        : 'EVACUATED • UNCONFIRMED'}
+                                      : 'EVACUATED • UNCONFIRMED'}
                                   </span>
                                 ) : (
                                   <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider bg-emerald-600 text-white inline-block shadow-2xs">
                                     SAFE
                                   </span>
                                 )}
-                                {isModerate && (
+                                {isModerate && hh.evacuationVerificationStatus !== 'Pending' && (
                                   <div
                                     className="mt-1.5 flex flex-col items-start gap-1"
                                     onClick={(e) => e.stopPropagation()}
@@ -1283,44 +1368,8 @@ export const BarangayDashboard: React.FC<BarangayDashboardProps> = ({
                                         ? 'Barangay confirmed'
                                         : hh.evacuationVerificationStatus === 'Needs Follow-up'
                                           ? 'Needs follow-up'
-                                          : hh.evacuationVerificationStatus === 'Pending'
-                                            ? 'Awaiting confirmation'
-                                            : 'No confirmation recorded'}
+                                          : 'No confirmation recorded'}
                                     </span>
-                                    {hh.evacuationVerificationStatus !== 'Verified' && (
-                                      <div className="flex gap-1">
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            onUpdateHouseholdStatus(
-                                              hh.id,
-                                              'MODERATE',
-                                              hh.statusNote,
-                                              hh.evacuationCenterId,
-                                              'Verified'
-                                            )
-                                          }
-                                          className="px-1.5 py-0.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-[9px] font-bold"
-                                        >
-                                          Confirm
-                                        </button>
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            onUpdateHouseholdStatus(
-                                              hh.id,
-                                              'MODERATE',
-                                              hh.statusNote,
-                                              hh.evacuationCenterId,
-                                              'Needs Follow-up'
-                                            )
-                                          }
-                                          className="px-1.5 py-0.5 rounded bg-amber-100 hover:bg-amber-200 text-amber-800 text-[9px] font-bold"
-                                        >
-                                          Follow up
-                                        </button>
-                                      </div>
-                                    )}
                                   </div>
                                 )}
                               </td>
@@ -1360,7 +1409,26 @@ export const BarangayDashboard: React.FC<BarangayDashboardProps> = ({
                               </td>
 
                               <td className="px-3 py-2.5 text-center">
-                                {safeCenterPickerHouseholdId === hh.id && !hh.evacuationCenterId && barangayCenters.length > 0 ? (
+                                {needsEvacuationConfirmation ? (
+                                  <button
+                                    type="button"
+                                    id={`btn-household-evacuation-confirm-${hh.id}`}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      onUpdateHouseholdStatus(
+                                        hh.id,
+                                        'MODERATE',
+                                        hh.statusNote,
+                                        hh.evacuationCenterId,
+                                        'Verified'
+                                      );
+                                    }}
+                                    className="px-3 py-1 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1 mx-auto cursor-pointer bg-emerald-600 hover:bg-emerald-700 text-white shadow-emerald-600/30"
+                                  >
+                                    <Check className="w-3.5 h-3.5" />
+                                    <span>Confirm</span>
+                                  </button>
+                                ) : safeCenterPickerHouseholdId === hh.id && !hh.evacuationCenterId && barangayCenters.length > 0 ? (
                                   <div className="flex flex-col items-center gap-1" onClick={(e) => e.stopPropagation()}>
                                     <select
                                       id={`select-safe-center-${hh.id}`}
@@ -1482,6 +1550,61 @@ export const BarangayDashboard: React.FC<BarangayDashboardProps> = ({
               </div>
             </div>
 
+            {statusDropdownHousehold && statusDropdownPosition && createPortal(
+              <div
+                id={`status-menu-${statusDropdownHousehold.id}`}
+                data-status-menu
+                role="menu"
+                onContextMenu={handlePreventContextMenu}
+                style={{ top: statusDropdownPosition.top, left: statusDropdownPosition.left }}
+                className="fixed z-[150] w-36 overflow-hidden rounded-md border border-slate-200 bg-white p-1 shadow-xl dark:border-slate-700 dark:bg-slate-900"
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    closeStatusDropdown();
+                    onUpdateHouseholdStatus(statusDropdownHousehold.id, 'SAFE', undefined, '');
+                  }}
+                  className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] font-semibold text-emerald-600 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950/50"
+                >
+                  <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                  Safe
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    closeStatusDropdown();
+                    onUpdateHouseholdStatus(statusDropdownHousehold.id, 'EMERGENCY');
+                  }}
+                  className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] font-semibold text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/50"
+                >
+                  <span className="h-2 w-2 rounded-full bg-red-500" />
+                  Need evacuate
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    closeStatusDropdown();
+                    onUpdateHouseholdStatus(
+                      statusDropdownHousehold.id,
+                      'MODERATE',
+                      statusDropdownHousehold.statusNote,
+                      statusDropdownHousehold.evacuationCenterId,
+                      'Verified'
+                    );
+                  }}
+                  className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] font-semibold text-amber-600 hover:bg-amber-50 dark:text-amber-400 dark:hover:bg-amber-950/50"
+                >
+                  <span className="h-2 w-2 rounded-full bg-amber-400" />
+                  Evacuated
+                </button>
+              </div>,
+              document.body
+            )}
+
             {/* Right 4-Columns: Live Notifications + Metric Bento + Center Capacity + Crisis Tips */}
             <div className="lg:col-span-4 flex flex-col space-y-4">
               {/* High Density Metric Cards Bento */}
@@ -1515,7 +1638,7 @@ export const BarangayDashboard: React.FC<BarangayDashboardProps> = ({
                   }`}
                 >
                   <p className="text-[10px] font-bold text-amber-600 uppercase tracking-tight flex items-center justify-between">
-                    <span>Evacuation Reports</span>
+                    <span>Evacuated</span>
                     <span className="w-2 h-2 rounded-full bg-amber-400"></span>
                   </p>
                   <p className="text-2xl font-black text-amber-500 mt-0.5">{moderateCount}</p>
@@ -1538,15 +1661,21 @@ export const BarangayDashboard: React.FC<BarangayDashboardProps> = ({
                 </div>
 
                 {/* Total Population */}
-                <div
-                  onClick={() => setSpecialFilter(specialFilter === 'ANY' ? 'Senior' : 'ANY')}
-                  title="Click to toggle vulnerable filter"
-                  className="bg-white hover:bg-cyan-50/40 p-3.5 rounded-xl border border-slate-200 shadow-xs cursor-pointer transition"
+                <button
+                  type="button"
+                  onClick={handleResetFilters}
+                  aria-pressed={isPopulationFilterActive}
+                  title="Click to show all households"
+                  className={`w-full text-left p-3.5 rounded-xl border shadow-xs cursor-pointer transition ${
+                    isPopulationFilterActive
+                      ? 'bg-cyan-100 border-cyan-500 ring-2 ring-cyan-400'
+                      : 'bg-white hover:bg-cyan-50/40 border-slate-200'
+                  }`}
                 >
                   <p className="text-[10px] font-bold text-slate-500 uppercase tracking-tight">Population</p>
                   <p className="text-2xl font-black text-cyan-600 mt-0.5">{totalPopulation}</p>
-                  <p className="text-[10px] text-slate-500 font-medium">{pwdAndSpecialCount} PWD/Senior/Infant</p>
-                </div>
+                  <p className="text-[10px] text-slate-500 font-medium">{pwdAndSpecialCount} PWD/Senior/Infant • Click to view all</p>
+                </button>
               </div>
 
               {/* Live Notifications Feed */}

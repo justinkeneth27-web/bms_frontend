@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { BarangayName, EvacuationCenter, Household } from '../types';
+import { BarangayName, EvacuationCenter, Household, RESIDENT_STATUS_UPDATE_LIMIT } from '../types';
 import { Building, Plus, Users, MapPin, Check, X, AlertCircle, Trash2, ArrowLeft, Lock, Unlock } from 'lucide-react';
 
 interface CenterCapacityModalProps {
@@ -53,6 +53,12 @@ export const CenterCapacityModal: React.FC<CenterCapacityModalProps> = ({
   const unassignedEmergencyHouseholds = households.filter(
     (h) => h.status === 'EMERGENCY' && (!h.evacuationCenterId || h.evacuationCenterId !== activeCenterId)
   );
+  const residentChoicesNeedReset = households.some(
+    (household) =>
+      (household.residentStatusAttempts ?? 0) >= RESIDENT_STATUS_UPDATE_LIMIT ||
+      Boolean(household.residentEvacuationChoiceUsed)
+  );
+  const shouldUnlockResidentChoices = !residentCenterChangeUnlocked || residentChoicesNeedReset;
 
   const handleCreateCenter = (e: React.FormEvent) => {
     e.preventDefault();
@@ -88,7 +94,7 @@ export const CenterCapacityModal: React.FC<CenterCapacityModalProps> = ({
     setIsSavingResidentLock(true);
     setResidentLockError(null);
     try {
-      await onToggleResidentCenterChange(!residentCenterChangeUnlocked);
+      await onToggleResidentCenterChange(shouldUnlockResidentChoices);
     } catch (error) {
       setResidentLockError(error instanceof Error ? error.message : 'Failed to update resident status access.');
     } finally {
@@ -213,14 +219,24 @@ export const CenterCapacityModal: React.FC<CenterCapacityModalProps> = ({
                 onClick={handleToggleResidentCenterChange}
                 disabled={isSavingResidentLock}
                 className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer border disabled:opacity-60 disabled:cursor-wait ${
-                  residentCenterChangeUnlocked
-                    ? 'bg-amber-100 hover:bg-amber-200 text-amber-900 border-amber-300'
-                    : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
+                  shouldUnlockResidentChoices
+                    ? 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
+                    : 'bg-amber-100 hover:bg-amber-200 text-amber-900 border-amber-300'
                 }`}
-                title="Allow evacuated residents to change their assigned evacuation center"
+                title={
+                  shouldUnlockResidentChoices
+                    ? 'Unlock resident choices and reset the two attempts and one-time Evacuated choice'
+                    : 'Lock resident evacuation-center changes'
+                }
               >
-                {residentCenterChangeUnlocked ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
-                <span>{isSavingResidentLock ? 'Saving...' : residentCenterChangeUnlocked ? 'Lock Resident Status' : 'Unlock Resident Status'}</span>
+                {shouldUnlockResidentChoices ? <Unlock className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
+                <span>
+                  {isSavingResidentLock
+                    ? 'Saving...'
+                    : shouldUnlockResidentChoices
+                      ? 'Unlock'
+                      : 'Lock'}
+                </span>
               </button>
               <button
                 type="button"
@@ -233,9 +249,9 @@ export const CenterCapacityModal: React.FC<CenterCapacityModalProps> = ({
             </div>
           </div>
           <p className="text-[11px] text-slate-500">
-            {residentCenterChangeUnlocked
-              ? 'Residents can now change their assigned evacuation center.'
-              : 'Residents can choose a center when first evacuating; changing it later is locked.'}
+            {shouldUnlockResidentChoices
+              ? 'Click Unlock once after a resident uses their 2 attempts. They can choose again right away.'
+              : 'Click Lock to stop evacuation-center changes. Unlock restores resident choices after they reach 2 attempts.'}
           </p>
           {residentLockError && (
             <p role="alert" className="text-xs font-semibold text-red-600">

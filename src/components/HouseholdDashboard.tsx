@@ -1,5 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { AlertStatus, BarangayConfig, EvacuationCenter, Household } from '../types';
+import {
+  AlertStatus,
+  BarangayConfig,
+  EvacuationCenter,
+  Household,
+  RESIDENT_STATUS_UPDATE_LIMIT,
+} from '../types';
 import { BARANGAY_CONFIG } from '../data/initialData';
 import { InteractiveMap } from './InteractiveMap';
 import {
@@ -48,6 +54,15 @@ export const HouseholdDashboard: React.FC<HouseholdDashboardProps> = ({
   const [selectedCenterId, setSelectedCenterId] = useState<string>(household.evacuationCenterId || '');
 
   const barangayCenters = allCenters.filter((c) => c.barangay === household.barangay);
+  const residentStatusAttempts = Math.min(
+    RESIDENT_STATUS_UPDATE_LIMIT,
+    Math.max(0, household.residentStatusAttempts ?? 0)
+  );
+  const residentStatusLocked = residentStatusAttempts >= RESIDENT_STATUS_UPDATE_LIMIT;
+  const statusUpdatesRemaining = Math.max(0, RESIDENT_STATUS_UPDATE_LIMIT - residentStatusAttempts);
+  const evacuationChoiceUsed =
+    household.residentEvacuationChoiceUsed ??
+    (household.status === 'MODERATE' || Boolean(household.evacuationCenterId));
 
   useEffect(() => {
     setCurrentStatus(household.status);
@@ -58,12 +73,12 @@ export const HouseholdDashboard: React.FC<HouseholdDashboardProps> = ({
   }, [household.status, household.statusNote, household.evacuationCenterId]);
 
   const barangayInfo = barangayConfig || BARANGAY_CONFIG[household.barangay];
-  const canChangeEvacuationCenter =
-    currentStatus !== 'MODERATE' ||
-    !household.evacuationCenterId ||
-    barangayConfig?.residentCenterChangeUnlocked === true;
+  const canChooseEvacuationCenter = !evacuationChoiceUsed;
 
   const handleSelectStatus = (newStatus: AlertStatus, defaultNote: string, centerId?: string) => {
+    if (residentStatusLocked || isSyncingStatus) return;
+    if (newStatus === 'MODERATE' && evacuationChoiceUsed) return;
+
     setCurrentStatus(newStatus);
     setIsSyncingStatus(true);
     setStatusNote(defaultNote);
@@ -91,6 +106,7 @@ export const HouseholdDashboard: React.FC<HouseholdDashboardProps> = ({
   };
 
   const handleConfirmEvacuatedCenter = (centerId: string) => {
+    if (evacuationChoiceUsed || residentStatusLocked || isSyncingStatus) return;
     const chosen = barangayCenters.find((c) => c.id === centerId);
     if (!chosen) return;
     setSelectedCenterId(chosen.id);
@@ -277,21 +293,25 @@ export const HouseholdDashboard: React.FC<HouseholdDashboardProps> = ({
               <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400">
                 Current Safety Status
               </span>
-              <div className="flex items-center gap-2 mt-1">
+              <div className="flex flex-wrap items-center gap-2 mt-1">
                 <span className={`px-3 py-1 rounded-lg text-xs font-black uppercase tracking-wider ${statusInfo.badgeClass}`}>
                   {statusInfo.badgeText}
                 </span>
-                <span className="text-xs text-slate-400">
-                  Tap a button below to update your status instantly.
+                <span
+                  role="status"
+                  className={`px-2 py-1 rounded-lg border text-[11px] font-semibold ${
+                    residentStatusLocked
+                      ? 'bg-amber-950/60 border-amber-700 text-amber-200'
+                      : 'bg-slate-900 border-slate-700 text-slate-300'
+                  }`}
+                >
+                  {residentStatusLocked
+                    ? `Attempts: ${residentStatusAttempts}/${RESIDENT_STATUS_UPDATE_LIMIT} used. Contact barangay staff to unlock.`
+                    : `Attempts: ${residentStatusAttempts}/${RESIDENT_STATUS_UPDATE_LIMIT} used · ${statusUpdatesRemaining} remaining`}
                 </span>
               </div>
             </div>
 
-            {household.lastStatusUpdate && (
-              <span className="text-[10px] text-slate-400 font-mono">
-                Updated: {household.lastStatusUpdate}
-              </span>
-            )}
           </div>
 
           {/* The 3 Required Action Buttons: Safe, Evacuate, Evacuated */}
@@ -300,6 +320,7 @@ export const HouseholdDashboard: React.FC<HouseholdDashboardProps> = ({
             <button
               type="button"
               id="btn-status-safe"
+              disabled={residentStatusLocked || isSyncingStatus}
               onClick={() => {
                 setShowEvacCenterPicker(false);
                 setSelectedCenterId('');
@@ -309,7 +330,7 @@ export const HouseholdDashboard: React.FC<HouseholdDashboardProps> = ({
                 currentStatus === 'SAFE'
                   ? 'bg-emerald-600 text-white border-emerald-400 shadow-lg shadow-emerald-600/30 ring-2 ring-emerald-400/40'
                   : 'bg-slate-900 text-emerald-400 border-emerald-500/40 hover:bg-emerald-950/60 hover:border-emerald-400'
-              }`}
+              } disabled:cursor-not-allowed disabled:opacity-50`}
             >
               <CheckCircle className="w-6 h-6 text-emerald-300" />
               <span className="uppercase tracking-wider text-base">Safe</span>
@@ -320,6 +341,7 @@ export const HouseholdDashboard: React.FC<HouseholdDashboardProps> = ({
             <button
               type="button"
               id="btn-status-evacuate"
+              disabled={residentStatusLocked || isSyncingStatus}
               onClick={() => {
                 setShowEvacCenterPicker(false);
                 handleSelectStatus('EMERGENCY', 'Needs immediate evacuation • Send rescue assistance');
@@ -328,7 +350,7 @@ export const HouseholdDashboard: React.FC<HouseholdDashboardProps> = ({
                 currentStatus === 'EMERGENCY'
                   ? 'bg-red-600 text-white border-red-400 shadow-lg shadow-red-600/40 ring-2 ring-red-400/40 animate-pulse'
                   : 'bg-slate-900 text-red-400 border-red-500/40 hover:bg-red-950/60 hover:border-red-400'
-              }`}
+              } disabled:cursor-not-allowed disabled:opacity-50`}
             >
               <AlertTriangle className="w-6 h-6 text-red-300" />
               <span className="uppercase tracking-wider text-base">Need Evacuate</span>
@@ -339,9 +361,9 @@ export const HouseholdDashboard: React.FC<HouseholdDashboardProps> = ({
             <button
               type="button"
               id="btn-status-evacuated"
-              disabled={!canChangeEvacuationCenter}
+              disabled={!canChooseEvacuationCenter || residentStatusLocked || isSyncingStatus}
               onClick={() => {
-                if (!canChangeEvacuationCenter) return;
+                if (!canChooseEvacuationCenter) return;
                 if (barangayCenters.length === 0) {
                   handleSelectStatus('MODERATE', 'Relocated to evacuation shelter / safe zone');
                 } else {
@@ -352,17 +374,29 @@ export const HouseholdDashboard: React.FC<HouseholdDashboardProps> = ({
                 currentStatus === 'MODERATE'
                   ? 'bg-blue-600 text-white border-blue-400 shadow-lg shadow-blue-600/30 ring-2 ring-blue-400/40'
                   : 'bg-slate-900 text-blue-400 border-blue-500/40 hover:bg-blue-950/60 hover:border-blue-400'
-              } ${!canChangeEvacuationCenter ? 'cursor-not-allowed opacity-75' : ''}`}
-              title={!canChangeEvacuationCenter ? 'Center changes are locked by the barangay.' : undefined}
+              } ${
+                !canChooseEvacuationCenter || residentStatusLocked || isSyncingStatus
+                  ? 'cursor-not-allowed opacity-75'
+                  : ''
+              }`}
+              title={
+                residentStatusLocked
+                  ? 'You have used your two status updates. Contact barangay staff to unlock resident status.'
+                  : evacuationChoiceUsed
+                    ? 'You have used your one Evacuated choice. Contact barangay staff to unlock it again.'
+                    : undefined
+              }
             >
               <Building className="w-6 h-6 text-blue-300" />
               <span className="uppercase tracking-wider text-base">Evacuated</span>
               <span className="text-[11px] font-normal opacity-90">
-                {!canChangeEvacuationCenter
-                  ? 'Center changes locked by barangay'
-                  : currentStatus === 'MODERATE' && household.evacuationCenterId
-                    ? 'Change evacuation shelter'
-                    : 'Select evacuation shelter'}
+                {residentStatusLocked
+                  ? 'Two status updates used • contact barangay'
+                  : evacuationChoiceUsed
+                    ? 'Evacuated choice used • ask barangay to unlock'
+                    : currentStatus === 'MODERATE' && household.evacuationCenterId
+                      ? 'Choose one evacuation shelter'
+                      : 'Select evacuation shelter'}
               </span>
             </button>
           </div>
@@ -409,11 +443,12 @@ export const HouseholdDashboard: React.FC<HouseholdDashboardProps> = ({
                 <select
                   id="select-resident-evac-center"
                   value={selectedCenterId}
+                  disabled={evacuationChoiceUsed || residentStatusLocked || isSyncingStatus}
                   onChange={(e) => {
                     const val = e.target.value;
                     setSelectedCenterId(val);
                   }}
-                  className="flex-1 px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 text-xs font-semibold focus:border-blue-500 focus:ring-2 focus:ring-blue-500/30 outline-none cursor-pointer"
+                  className="flex-1 px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 text-xs font-semibold focus:border-blue-500 focus:ring-2 focus:ring-blue-500/30 outline-none cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <option value="">-- Choose Evacuation Center --</option>
                   {barangayCenters.map((center) => (
@@ -427,8 +462,9 @@ export const HouseholdDashboard: React.FC<HouseholdDashboardProps> = ({
                   <button
                     type="button"
                     id="btn-confirm-resident-evac-center"
+                    disabled={evacuationChoiceUsed || residentStatusLocked || isSyncingStatus}
                     onClick={() => handleConfirmEvacuatedCenter(selectedCenterId)}
-                    className="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition cursor-pointer shrink-0"
+                    className="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition cursor-pointer shrink-0 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     Confirm Evacuated
                   </button>

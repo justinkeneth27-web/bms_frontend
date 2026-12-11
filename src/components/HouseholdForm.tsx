@@ -33,6 +33,10 @@ import {
   LogOut,
 } from 'lucide-react';
 
+const RESIDENT_EMAIL_PATTERN =
+  '[A-Za-z0-9._%+-]+@(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\\.)+[A-Za-z]{2,}';
+const RESIDENT_EMAIL_REGEX = new RegExp(`^(?:${RESIDENT_EMAIL_PATTERN})$`, 'i');
+
 interface HouseholdFormProps {
   initialHousehold?: Household | null;
   defaultBarangay?: BarangayName;
@@ -545,9 +549,8 @@ export const HouseholdForm: React.FC<HouseholdFormProps> = ({
       return;
     }
 
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(cleanEmail)) {
-      setRegError('Please enter a valid email address (e.g. name@example.com).');
+    if (!RESIDENT_EMAIL_REGEX.test(cleanEmail)) {
+      setRegError('Please enter a valid email address with a domain (e.g. name@gmail.com).');
       return;
     }
 
@@ -1488,6 +1491,11 @@ export const HouseholdForm: React.FC<HouseholdFormProps> = ({
                     <input
                       type="email"
                       required
+                      pattern={RESIDENT_EMAIL_PATTERN}
+                      title="Enter a valid email address, such as name@gmail.com."
+                      onInvalid={() =>
+                        setRegError('Please enter a valid email address with a domain (e.g. name@gmail.com).')
+                      }
                       autoFocus
                       value={regEmail}
                       onChange={(e) => {
@@ -1499,7 +1507,7 @@ export const HouseholdForm: React.FC<HouseholdFormProps> = ({
                     />
                   </div>
                   <p className="text-[10px] text-slate-400 mt-1">
-                    Used to log in to the citizen status portal and receive official barangay emergency updates.
+                    Enter a full address with @ and a domain, such as name@gmail.com. Used for portal login and barangay updates.
                   </p>
                 </div>
 

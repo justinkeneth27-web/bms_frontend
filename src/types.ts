@@ -2,6 +2,8 @@ export type BarangayName = 'Buang' | 'Nagsipit';
 
 export type AlertStatus = 'SAFE' | 'MODERATE' | 'EMERGENCY';
 
+export const RESIDENT_STATUS_UPDATE_LIMIT = 2;
+
 export type EvacuationVerificationStatus = 'Not Reported' | 'Pending' | 'Verified' | 'Needs Follow-up';
 
 export type SpecialCategory = 'Senior' | 'PWD' | 'Infant' | 'Pregnant' | 'Medical' | 'None';
@@ -33,6 +35,8 @@ export interface Household {
   };
   status: AlertStatus;
   statusNote?: string;
+  residentStatusAttempts?: number;
+  residentEvacuationChoiceUsed?: boolean;
   evacuationVerificationStatus?: EvacuationVerificationStatus;
   evacuationCenterId?: string;
   verificationStatus: 'Pending' | 'Verified';
@@ -62,6 +66,8 @@ export interface EvacuationCenter {
 export interface ReliefDistribution {
   id: string;
   householdId: string;
+  batchId?: string | null;
+  batchName?: string | null;
   recipientName: string;
   barangay: BarangayName;
   purok: string;
@@ -71,6 +77,12 @@ export interface ReliefDistribution {
   timestamp: string;
   officerName: string;
   notes?: string;
+}
+
+export interface ReliefBatch {
+  id: string;
+  name: string;
+  barangay: BarangayName;
 }
 
 export interface NotificationItem {

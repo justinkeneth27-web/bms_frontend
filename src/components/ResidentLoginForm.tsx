@@ -99,6 +99,7 @@ export const ResidentLoginForm: React.FC<ResidentLoginFormProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     setError(null);
 
     // 1. Check if currently locked out
@@ -117,6 +118,7 @@ export const ResidentLoginForm: React.FC<ResidentLoginFormProps> = ({
       return;
     }
 
+    setIsSubmitting(true);
     try {
       const res = await laravelApi.loginResident({ email: cleanEmail, password: cleanPwd });
       if (res && res.success && res.account) {
@@ -139,6 +141,8 @@ export const ResidentLoginForm: React.FC<ResidentLoginFormProps> = ({
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Invalid resident credentials';
       console.warn('Resident authentication error:', msg);
+    } finally {
+      setIsSubmitting(false);
     }
 
     // Handle failed login attempt
@@ -253,7 +257,7 @@ export const ResidentLoginForm: React.FC<ResidentLoginFormProps> = ({
                 <input
                   type="email"
                   required
-                  disabled={lockoutSeconds > 0}
+                  disabled={lockoutSeconds > 0 || isSubmitting}
                   value={email}
                   onChange={(e) => {
                     setEmail(e.target.value);
@@ -274,7 +278,7 @@ export const ResidentLoginForm: React.FC<ResidentLoginFormProps> = ({
                 <input
                   type={showPassword ? 'text' : 'password'}
                   required
-                  disabled={lockoutSeconds > 0}
+                  disabled={lockoutSeconds > 0 || isSubmitting}
                   value={password}
                   onChange={(e) => {
                     setPassword(e.target.value);
@@ -285,8 +289,9 @@ export const ResidentLoginForm: React.FC<ResidentLoginFormProps> = ({
                 />
                 <button
                   type="button"
+                  disabled={isSubmitting}
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600 cursor-pointer"
+                  className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600 cursor-pointer disabled:opacity-50"
                   title={showPassword ? 'Hide password' : 'Show password'}
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -297,10 +302,12 @@ export const ResidentLoginForm: React.FC<ResidentLoginFormProps> = ({
             <button
               type="submit"
               id="btn-resident-login-submit"
-              disabled={lockoutSeconds > 0}
+              disabled={lockoutSeconds > 0 || isSubmitting}
               className={`w-full py-3 font-black rounded-xl text-xs shadow-md transition flex items-center justify-center gap-2 uppercase tracking-wider ${lockoutSeconds > 0
                   ? 'bg-red-950/80 border border-red-700 text-white cursor-not-allowed opacity-90'
-                  : 'bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white shadow-emerald-600/30 cursor-pointer'
+                  : isSubmitting
+                    ? 'bg-emerald-700 text-white cursor-wait opacity-90'
+                    : 'bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white shadow-emerald-600/30 cursor-pointer'
                 }`}
             >
               {lockoutSeconds > 0 ? (
@@ -309,10 +316,17 @@ export const ResidentLoginForm: React.FC<ResidentLoginFormProps> = ({
                   <span>Locked Out ({formatLockoutTime(lockoutSeconds)})</span>
                 </>
               ) : (
-                <>
-                  <Home className="w-4 h-4" />
-                  <span>Log In</span>
-                </>
+                isSubmitting ? (
+                  <>
+                    <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                    <span>Logging in...</span>
+                  </>
+                ) : (
+                  <>
+                    <Home className="w-4 h-4" />
+                    <span>Log In</span>
+                  </>
+                )
               )}
             </button>
           </form>

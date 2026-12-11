@@ -12,6 +12,8 @@ import {
   LogActionType,
   NotificationItem,
   OfficialAccount,
+  RESIDENT_STATUS_UPDATE_LIMIT,
+  ReliefBatch,
   ReliefDistribution,
 } from './types';
 import {
@@ -108,6 +110,7 @@ export default function App() {
   const [centers, setCenters] = useState<EvacuationCenter[]>([]);
 
   const [reliefRecords, setReliefRecords] = useState<ReliefDistribution[]>([]);
+  const [reliefBatches, setReliefBatches] = useState<ReliefBatch[]>([]);
 
   // Dynamic live notifications state (starts clean with zero static mock alerts; persisted per authenticated session)
   const [notifications, setNotifications] = useState<NotificationItem[]>(() => {
@@ -617,110 +620,116 @@ export default function App() {
         const activeBarangay = targetBarangay || currentBarangay;
 
         if (isOfficial) {
-          const health = await laravelApi.checkHealth();
-          if (health.connected) {
-            setBackendStatus('connected');
-            setBackendInfo(health);
-
-            // Fetch latest households strictly scoped to active barangay jurisdiction (DPA / RA 10173)
+          const fetchOfficialResource = async <T,>(
+            label: string,
+            fetch: () => Promise<T>,
+            apply: (data: T) => void
+          ) => {
             try {
-              const remoteHouseholds = await laravelApi.getHouseholds({ barangay: activeBarangay });
-              if (Array.isArray(remoteHouseholds)) {
-                setHouseholds((prev) => {
-                  if (!prev || prev.length === 0) return remoteHouseholds;
-                  const now = Date.now();
-                  return remoteHouseholds.map((remoteH) => {
-                    const recentTs = recentlyUpdatedHouseholdsRef.current.get(remoteH.id);
-                    if (recentTs && now - recentTs < 20000) {
-                      const localH = prev.find((h) => h.id === remoteH.id);
-                      if (localH) {
-                        return {
-                          ...remoteH,
-                          status: localH.status,
-                          statusNote: localH.statusNote,
-                          lastStatusUpdate: localH.lastStatusUpdate,
-                          verificationStatus: localH.verificationStatus || remoteH.verificationStatus,
-                        };
-                      }
-                    }
-                    return remoteH;
-                  });
-                });
-
-                // Dynamically populate Live Incident Stream ONLY for EMERGENCY (red) households
-                const activeIncidents = remoteHouseholds.filter(
-                  (h) => h.barangay === activeBarangay && h.status === 'EMERGENCY'
-                );
-
-                setNotifications((prev) => {
-                  // Only retain EMERGENCY (red) notifications in Live Incident Stream
-                  const updated = prev.filter((n) => n.type === 'emergency');
-                  activeIncidents.forEach((h) => {
-                    const hasAlert = updated.some(
-                      (n) => n.householdId === h.id || (n.householdName && n.householdName === h.headOfFamily)
-                    );
-                    if (!hasAlert) {
-                      const dynamicTitle = `🚨 NEED EVACUATE Alert: ${h.headOfFamily}`;
-                      const dynamicNote = h.statusNote || 'Urgent evacuation assistance requested';
-                      const dynamicMsg = `${h.headOfFamily} (${h.purok}, Brgy. ${h.barangay}): "${dynamicNote}"`;
-
-                      updated.unshift({
-                        id: `notif-dyn-${h.id}`,
-                        title: dynamicTitle,
-                        message: dynamicMsg,
-                        barangay: h.barangay,
-                        type: 'emergency',
-                        timestamp: h.lastStatusUpdate || new Date().toISOString(),
-                        read: false,
-                        householdId: h.id,
-                        householdName: h.headOfFamily,
-                      });
-                    }
-                  });
-                  return updated;
-                });
+              const data = await fetch();
+              if (isOfficialLoggedInRef.current) {
+                apply(data);
               }
             } catch (err) {
               if (err instanceof Error && err.message === 'UNAUTHORIZED') {
-                handleOfficialLogoutRef.current(false);
+                if (isOfficialLoggedInRef.current) {
+                  handleOfficialLogoutRef.current(false);
+                }
                 return;
               }
-              console.warn('Failed to fetch remote households:', err);
+              console.warn(`Failed to fetch ${label}:`, err);
             }
+          };
 
-            // Fetch latest evacuation centers strictly scoped to active barangay jurisdiction
-            try {
-              const remoteCenters = await laravelApi.getEvacuationCenters(activeBarangay);
-              if (Array.isArray(remoteCenters)) {
-                setCenters(remoteCenters);
+          const healthRequest = () =>
+            laravelApi.checkHealth().then((health) => {
+              if (!isOfficialLoggedInRef.current) return;
+              setBackendStatus(health.connected ? 'connected' : 'offline');
+              setBackendInfo(health);
+              if (health.connected && !silent) {
+                addNotification(
+                  '🔗 Backend Database Synced',
+                  `Connected to PostgreSQL (Supabase). Master records for Barangay ${activeBarangay} synchronized.`,
+                  activeBarangay,
+                  'info'
+                );
               }
-            } catch (err) {
-              console.warn('Failed to fetch remote centers:', err);
-            }
+            });
 
-            // Fetch relief records strictly scoped to active barangay jurisdiction
-            try {
-              const remoteRelief = await laravelApi.getReliefDistributions(activeBarangay);
-              if (Array.isArray(remoteRelief)) {
-                setReliefRecords(remoteRelief);
+          await fetchOfficialResource(
+            'remote households',
+            () => laravelApi.getHouseholds({ barangay: activeBarangay }),
+            (remoteHouseholds) => {
+              if (!Array.isArray(remoteHouseholds)) return;
+              setHouseholds((prev) => {
+                if (!prev || prev.length === 0) return remoteHouseholds;
+                const now = Date.now();
+                return remoteHouseholds.map((remoteH) => {
+                  const recentTs = recentlyUpdatedHouseholdsRef.current.get(remoteH.id);
+                  if (recentTs && now - recentTs < 20000) {
+                    const localH = prev.find((h) => h.id === remoteH.id);
+                    if (localH) {
+                      return {
+                        ...remoteH,
+                        status: localH.status,
+                        statusNote: localH.statusNote,
+                        lastStatusUpdate: localH.lastStatusUpdate,
+                        verificationStatus: localH.verificationStatus || remoteH.verificationStatus,
+                      };
+                    }
+                  }
+                  return remoteH;
+                });
+              });
+
+              const activeIncidents = remoteHouseholds.filter(
+                (h) => h.barangay === activeBarangay && h.status === 'EMERGENCY'
+              );
+              setNotifications((prev) => {
+                const updated = prev.filter((n) => n.type === 'emergency');
+                activeIncidents.forEach((h) => {
+                  const hasAlert = updated.some(
+                    (n) => n.householdId === h.id || (n.householdName && n.householdName === h.headOfFamily)
+                  );
+                  if (!hasAlert) {
+                    updated.unshift({
+                      id: `notif-dyn-${h.id}`,
+                      title: `🚨 NEED EVACUATE Alert: ${h.headOfFamily}`,
+                      message: `${h.headOfFamily} (${h.purok}, Brgy. ${h.barangay}): "${h.statusNote || 'Urgent evacuation assistance requested'}"`,
+                      barangay: h.barangay,
+                      type: 'emergency',
+                      timestamp: h.lastStatusUpdate || new Date().toISOString(),
+                      read: false,
+                      householdId: h.id,
+                      householdName: h.headOfFamily,
+                    });
+                  }
+                });
+                return updated;
+              });
+            }
+          );
+          if (!isOfficialLoggedInRef.current) return;
+
+          await Promise.all([
+            fetchOfficialResource('remote centers', () => laravelApi.getEvacuationCenters(activeBarangay), setCenters),
+            fetchOfficialResource(
+              'remote relief',
+              () => laravelApi.getReliefDistributions(activeBarangay),
+              setReliefRecords
+            ),
+            fetchOfficialResource(
+              'remote relief batches',
+              () => laravelApi.getReliefBatches(activeBarangay),
+              (batches) => {
+                setReliefBatches((prev) => [
+                  ...batches,
+                  ...prev.filter((batch) => !batches.some((remoteBatch) => remoteBatch.id === batch.id)),
+                ]);
               }
-            } catch (err) {
-              console.warn('Failed to fetch remote relief:', err);
-            }
-
-            // Fetch activity logs strictly scoped to active barangay jurisdiction
-            try {
-              const remoteLogs = await laravelApi.getActivityLogs(activeBarangay);
-              if (Array.isArray(remoteLogs)) {
-                setAuditLogs(remoteLogs);
-              }
-            } catch (err) {
-              console.warn('Failed to fetch remote logs:', err);
-            }
-
-            // Fetch registered officials for active barangay
-            try {
-              const remoteOfficials = await laravelApi.getOfficials(activeBarangay);
+            ),
+            fetchOfficialResource('remote logs', () => laravelApi.getActivityLogs(activeBarangay), setAuditLogs),
+            fetchOfficialResource('remote officials', () => laravelApi.getOfficials(activeBarangay), (remoteOfficials) => {
               if (Array.isArray(remoteOfficials) && remoteOfficials.length > 0) {
                 setOfficialAccounts((prev) => {
                   const updated = { ...prev };
@@ -733,23 +742,17 @@ export default function App() {
                   return updated;
                 });
               }
-            } catch (err) {
-              console.warn('Failed to fetch remote officials:', err);
-            }
-
-            // Fetch registered household resident accounts for active barangay
-            try {
-              const remoteHouseholdAccounts = await laravelApi.getHouseholdAccounts(activeBarangay);
-              if (Array.isArray(remoteHouseholdAccounts)) {
-                setHouseholdAccounts(remoteHouseholdAccounts);
+            }),
+            fetchOfficialResource(
+              'remote household accounts',
+              () => laravelApi.getHouseholdAccounts(activeBarangay),
+              (remoteHouseholdAccounts) => {
+                if (Array.isArray(remoteHouseholdAccounts)) {
+                  setHouseholdAccounts(remoteHouseholdAccounts);
+                }
               }
-            } catch (err) {
-              console.warn('Failed to fetch remote household accounts:', err);
-            }
-
-            // Fetch barangay configurations from PostgreSQL
-            try {
-              const remoteConfigs = await laravelApi.getBarangayConfigs();
+            ),
+            fetchOfficialResource('remote barangay configs', () => laravelApi.getBarangayConfigs(), (remoteConfigs) => {
               if (remoteConfigs && typeof remoteConfigs === 'object' && Object.keys(remoteConfigs).length > 0) {
                 setBarangayConfigs((prev) => {
                   const merged = { ...prev, ...remoteConfigs };
@@ -761,22 +764,9 @@ export default function App() {
                   return merged;
                 });
               }
-            } catch (err) {
-              console.warn('Failed to fetch remote barangay configs:', err);
-            }
-
-            if (!silent) {
-              addNotification(
-                '🔗 Backend Database Synced',
-                `Connected to PostgreSQL (Supabase). Master records for Barangay ${activeBarangay} synchronized.`,
-                activeBarangay,
-                'info'
-              );
-            }
-          } else {
-            setBackendStatus('offline');
-            setBackendInfo(health);
-          }
+            }),
+          ]);
+          void healthRequest();
         } else if (isResident) {
           // Resident session: fetch ONLY the resident's own household, barangay evacuation centers, and configs
           try {
@@ -840,6 +830,59 @@ export default function App() {
     syncWithBackend(true, currentBarangay);
   }, [isOfficialLoggedIn, isResidentLoggedIn, currentBarangay, syncWithBackend]);
 
+  useEffect(() => {
+    if (currentView !== 'household-dashboard' || !isResidentLoggedIn || !activeHousehold) return;
+
+    let isActive = true;
+    let isRefreshing = false;
+    const refreshResidentHousehold = async () => {
+      if (!isActive || isRefreshing) return;
+      isRefreshing = true;
+      try {
+        const remoteHouseholds = await laravelApi.getHouseholds();
+        if (!isActive || !remoteHouseholds[0]) return;
+
+        setHouseholds(remoteHouseholds);
+        setCurrentBarangay(remoteHouseholds[0].barangay);
+        try {
+          sessionStorage.setItem('brgy_resident_session_household', JSON.stringify(remoteHouseholds[0]));
+        } catch {
+          // ignore session cache failures
+        }
+      } catch (error) {
+        if (error instanceof Error && error.message === 'UNAUTHORIZED') {
+          handleResidentLogoutRef.current(false);
+          return;
+        }
+        console.warn('Failed to refresh resident status:', error);
+      } finally {
+        isRefreshing = false;
+      }
+    };
+
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshResidentHousehold();
+      }
+    };
+
+    void refreshResidentHousehold();
+    window.addEventListener('focus', refreshWhenVisible);
+    document.addEventListener('visibilitychange', refreshWhenVisible);
+
+    return () => {
+      isActive = false;
+      window.removeEventListener('focus', refreshWhenVisible);
+      document.removeEventListener('visibilitychange', refreshWhenVisible);
+    };
+  }, [
+    activeHousehold?.id,
+    activeHousehold?.barangay,
+    barangayConfigs[activeHousehold?.barangay || currentBarangay]?.residentCenterChangeUnlocked,
+    currentView,
+    isResidentLoggedIn,
+  ]);
+
   // Handler for applying real-time status synchronization from resident actions across tabs / devices
   const applyHouseholdStatusSync = useCallback(
     (
@@ -887,6 +930,8 @@ export default function App() {
           ...target,
           status,
           statusNote: effectiveNote,
+          residentEvacuationChoiceUsed:
+            status === 'MODERATE' ? true : target.residentEvacuationChoiceUsed,
           evacuationCenterId: nextCenterId,
           evacuationVerificationStatus:
             evacuationVerificationStatus ??
@@ -957,6 +1002,8 @@ export default function App() {
               ...h,
               status,
               statusNote: note,
+              residentEvacuationChoiceUsed:
+                status === 'MODERATE' ? true : h.residentEvacuationChoiceUsed,
               lastStatusUpdate: nowIso,
             };
           }
@@ -1016,6 +1063,20 @@ export default function App() {
             ...data.updates,
           },
         }));
+        if (isResidentLoggedInRef.current && data.updates.residentCenterChangeUnlocked === true) {
+          setHouseholds((prev) =>
+            prev.map((household) =>
+              household.barangay === data.barangay
+                ? {
+                    ...household,
+                    residentStatusAttempts: 0,
+                    residentEvacuationChoiceUsed: false,
+                  }
+                : household
+            )
+          );
+          void syncWithBackend(true, data.barangay as BarangayName);
+        }
       }
     };
 
@@ -1048,7 +1109,7 @@ export default function App() {
       if (bc) bc.close();
       window.removeEventListener('storage', handleStorage);
     };
-  }, [applyHouseholdStatusSync, applyBroadcastStatusSync]);
+  }, [applyHouseholdStatusSync, applyBroadcastStatusSync, syncWithBackend]);
 
   // Periodic background polling to sync live resident statuses from the PostgreSQL database
   useEffect(() => {
@@ -1068,35 +1129,66 @@ export default function App() {
             if (now - ts > 20000) recentlyUpdatedHouseholdsRef.current.delete(id);
           }
 
-          setHouseholds((prev) => {
-            let hasChanged = false;
-            const updated = prev.map((localH) => {
-              const remoteH = remoteHouseholds.find((rh) => rh.id === localH.id);
-
-              // GUARD: If this household was updated locally/sync within the last 20s,
-              // do NOT let stale backend data overwrite the local change.
-              if (recentlyUpdatedHouseholdsRef.current.has(localH.id)) {
-                return localH;
+          if (isResidentLoggedInRef.current) {
+            const residentHousehold = remoteHouseholds[0];
+            setHouseholds([residentHousehold]);
+            try {
+              sessionStorage.setItem('brgy_resident_session_household', JSON.stringify(residentHousehold));
+            } catch {
+              // ignore session cache failures
+            }
+          } else {
+            setHouseholds((prev) => {
+              if (prev.length === 0) {
+                return remoteHouseholds;
               }
 
-              if (
-                remoteH &&
-                (remoteH.status !== localH.status ||
-                  remoteH.evacuationCenterId !== localH.evacuationCenterId ||
-                  remoteH.statusNote !== localH.statusNote)
-              ) {
-                hasChanged = true;
-                if (remoteH.status !== localH.status || remoteH.evacuationCenterId !== localH.evacuationCenterId) {
-                  changedList.push(remoteH);
+              let hasChanged = false;
+              const updated = prev.map((localH) => {
+                const remoteH = remoteHouseholds.find((rh) => rh.id === localH.id);
+
+                // GUARD: If this household was updated locally/sync within the last 20s,
+                // do NOT let stale backend data overwrite the local change.
+                if (recentlyUpdatedHouseholdsRef.current.has(localH.id)) {
+                  if (
+                    remoteH &&
+                    (remoteH.residentStatusAttempts !== localH.residentStatusAttempts ||
+                      remoteH.residentEvacuationChoiceUsed !== localH.residentEvacuationChoiceUsed)
+                  ) {
+                    hasChanged = true;
+                  }
+                  return {
+                    ...localH,
+                    residentStatusAttempts:
+                      remoteH?.residentStatusAttempts ?? localH.residentStatusAttempts,
+                    residentEvacuationChoiceUsed:
+                      remoteH?.residentEvacuationChoiceUsed ?? localH.residentEvacuationChoiceUsed,
+                  };
                 }
-                return { ...localH, ...remoteH };
-              }
-              // Only merge non-status fields from remote — preserve local status
-              return remoteH ? { ...localH, ...remoteH, status: localH.status } : localH;
-            });
 
-            return hasChanged ? updated : prev;
-          });
+                if (
+                  remoteH &&
+                  (remoteH.status !== localH.status ||
+                    remoteH.evacuationCenterId !== localH.evacuationCenterId ||
+                    remoteH.statusNote !== localH.statusNote ||
+                    remoteH.residentStatusAttempts !== localH.residentStatusAttempts ||
+                    remoteH.residentEvacuationChoiceUsed !== localH.residentEvacuationChoiceUsed)
+                ) {
+                  hasChanged = true;
+                  if (remoteH.status !== localH.status || remoteH.evacuationCenterId !== localH.evacuationCenterId) {
+                    changedList.push(remoteH);
+                  }
+                  return { ...localH, ...remoteH };
+                }
+                // Only merge non-status fields from remote — preserve local status
+                return remoteH ? { ...localH, ...remoteH, status: localH.status } : localH;
+              });
+
+              const existingIds = new Set(prev.map((household) => household.id));
+              const newHouseholds = remoteHouseholds.filter((household) => !existingIds.has(household.id));
+              return hasChanged || newHouseholds.length > 0 ? [...updated, ...newHouseholds] : prev;
+            });
+          }
 
           // Trigger notifications ONLY for EMERGENCY (red) status changes
           if (currentView === 'barangay-dashboard') {
@@ -1190,6 +1282,8 @@ export default function App() {
     setCurrentBarangay(account.barangay);
     setAuthSecurityNotice(null);
 
+    void syncWithBackend(true, account.barangay);
+
     addAuditLog({
       actionType: 'LOGIN',
       actorName: account.officialName,
@@ -1242,6 +1336,7 @@ export default function App() {
       setHouseholds([]);
       setCenters([]);
       setReliefRecords([]);
+      setReliefBatches([]);
       setAuditLogs([]);
       setOfficialAccounts({});
       setHouseholdAccounts([]);
@@ -1297,6 +1392,7 @@ export default function App() {
     setHouseholds([]);
     setCenters([]);
     setReliefRecords([]);
+    setReliefBatches([]);
     setAuditLogs([]);
     setOfficialAccounts({});
     setHouseholdAccounts([]);
@@ -1733,6 +1829,14 @@ export default function App() {
         ...target,
         status,
         statusNote: effectiveNote,
+        residentStatusAttempts: isOfficialLoggedIn
+          ? target.residentStatusAttempts
+          : Math.min(
+              RESIDENT_STATUS_UPDATE_LIMIT,
+              (target.residentStatusAttempts ?? 0) + 1
+            ),
+        residentEvacuationChoiceUsed:
+          status === 'MODERATE' ? true : target.residentEvacuationChoiceUsed,
         evacuationCenterId: resolvedCenterId,
         evacuationVerificationStatus: nextEvacuationVerificationStatus,
         lastStatusUpdate: nowIso,
@@ -2393,37 +2497,44 @@ export default function App() {
   };
 
   // Add Relief Record
-  const handleAddRelief = (relief: ReliefDistribution) => {
-    setReliefRecords((prev) => [relief, ...prev]);
+  const handleAddRelief = async (relief: ReliefDistribution): Promise<ReliefDistribution> => {
+    if (!relief.batchId) {
+      throw new Error('Select a relief batch before recording this distribution.');
+    }
+
+    const savedRelief = await laravelApi.createReliefDistribution({
+      householdId: relief.householdId,
+      batchId: relief.batchId,
+      item: relief.item,
+      qty: relief.qty,
+      location: relief.location,
+      officerName: relief.officerName || (currentOfficial ? currentOfficial.officialName : 'Relief Operations Officer'),
+      notes: relief.notes,
+    });
+    setReliefRecords((prev) => [savedRelief, ...prev.filter((record) => record.id !== savedRelief.id)]);
     addNotification(
       `📦 Relief Pack Distributed`,
-      `Issued "${relief.item}" to ${relief.recipientName} at ${relief.location}`,
-      relief.barangay,
+      `Issued "${savedRelief.item}" to ${savedRelief.recipientName} at ${savedRelief.location}`,
+      savedRelief.barangay,
       'info'
     );
 
     addAuditLog({
       actionType: 'RELIEF_DISTRIBUTED',
-      actorName: relief.officerName || currentOfficial.officialName,
+      actorName: savedRelief.officerName || currentOfficial.officialName,
       actorRole: currentOfficial.position,
-      barangay: relief.barangay,
-      target: `Recipient: ${relief.recipientName}`,
-      details: `Distributed ${relief.qty} of "${relief.item}" at ${relief.location} (${relief.purok}).`,
+      barangay: savedRelief.barangay,
+      target: `Recipient: ${savedRelief.recipientName}`,
+      details: `Distributed ${savedRelief.qty} of "${savedRelief.item}" at ${savedRelief.location} (${savedRelief.purok}) in batch "${savedRelief.batchName}".`,
     });
 
-    // Asynchronously sync relief distribution to Laravel backend
-    laravelApi
-      .createReliefDistribution({
-        householdId: relief.householdId,
-        item: relief.item,
-        qty: relief.qty,
-        location: relief.location,
-        officerName: relief.officerName || (currentOfficial ? currentOfficial.officialName : 'Relief Operations Officer'),
-        notes: relief.notes,
-      })
-      .catch((err) => {
-        console.warn('Backend relief distribution sync note:', err);
-      });
+    return savedRelief;
+  };
+
+  const handleCreateReliefBatch = async (name: string, barangay: BarangayName): Promise<ReliefBatch> => {
+    const batch = await laravelApi.createReliefBatch({ name, barangay });
+    setReliefBatches((prev) => [batch, ...prev.filter((existing) => existing.id !== batch.id)]);
+    return batch;
   };
 
   // Update Barangay Config (Hotline, Lead Officer, etc.)
@@ -2448,6 +2559,20 @@ export default function App() {
       }
       return updated;
     });
+
+    if (updates.residentCenterChangeUnlocked === true) {
+      setHouseholds((prev) =>
+        prev.map((household) =>
+          household.barangay === brgy
+            ? {
+                ...household,
+                residentStatusAttempts: 0,
+                residentEvacuationChoiceUsed: false,
+              }
+            : household
+        )
+      );
+    }
 
     // Update local audit log UI immediately (backend BarangayConfigController::update records the DB audit log)
     const entry = buildAuditLog({
@@ -2760,7 +2885,9 @@ export default function App() {
           households={households.filter((h) => h.barangay === currentBarangay)}
           centers={centers.filter((c) => c.barangay === currentBarangay)}
           reliefRecords={reliefRecords.filter((r) => r.barangay === currentBarangay)}
+          reliefBatches={reliefBatches.filter((batch) => batch.barangay === currentBarangay)}
           onAddRelief={handleAddRelief}
+          onCreateBatch={handleCreateReliefBatch}
           onClose={() => {
             setShowReliefModal(false);
             setReliefPreSelectedHousehold(undefined);
