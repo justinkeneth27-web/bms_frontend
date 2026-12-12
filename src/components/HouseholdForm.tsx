@@ -47,7 +47,7 @@ interface HouseholdFormProps {
   onCancel: () => void;
   onLogout?: () => void;
   onSwitchToOfficial?: () => void;
-  onAccountCreated?: (household: Household, account: HouseholdAccount) => void;
+  onAccountCreated?: (household: Household, account: HouseholdAccount) => void | Promise<void>;
   isOfficialLoggedIn?: boolean;
   isResidentLoggedIn?: boolean;
 }
@@ -533,7 +533,7 @@ export const HouseholdForm: React.FC<HouseholdFormProps> = ({
     setShowRegistrationModal(true);
   };
 
-  const handleCompleteRegistration = (e: React.FormEvent) => {
+  const handleCompleteRegistration = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isSubmittingAccount || accountCreatedSuccess) return;
     setRegError(null);
@@ -583,9 +583,7 @@ export const HouseholdForm: React.FC<HouseholdFormProps> = ({
       return;
     }
 
-    // Trigger Successful Creating Account state on the button!
     setIsSubmittingAccount(true);
-    setAccountCreatedSuccess(true);
 
     // Finalize household with registered email
     const finalHousehold: Household = {
@@ -605,25 +603,26 @@ export const HouseholdForm: React.FC<HouseholdFormProps> = ({
       createdAt: new Date().toISOString().replace('T', ' ').substring(0, 19),
     };
 
-    // Save registered name to prevent immediate duplicate
+    try {
+      if (onAccountCreated) {
+        await onAccountCreated(finalHousehold, newAccount);
+      } else {
+        onSave(finalHousehold);
+      }
+    } catch (err) {
+      setRegError(err instanceof Error ? err.message : 'Account registration failed. Please try again.');
+      setIsSubmittingAccount(false);
+      return;
+    }
+
     try {
       localStorage.setItem('brgy_last_registered_name', finalHousehold.headOfFamily);
     } catch {
       // ignore
     }
 
-    // Store created household & account result
     setCreatedHouseholdResult({ household: finalHousehold, account: newAccount });
     setPendingHouseholdPayload(finalHousehold);
-
-    // Automatically save immediately to PostgreSQL database in real time
-    if (onAccountCreated) {
-      onAccountCreated(finalHousehold, newAccount);
-    } else {
-      onSave(finalHousehold);
-    }
-
-    // Immediately close registration modal and POP IN THE CENTER with the formal modal!
     setShowRegistrationModal(false);
     setIsSubmittingAccount(false);
     setAccountCreatedSuccess(true);

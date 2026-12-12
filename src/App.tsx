@@ -367,7 +367,6 @@ export default function App() {
   const [showLogsModal, setShowLogsModal] = useState(false);
   const [selectedDetailsHousehold, setSelectedDetailsHousehold] = useState<Household | null>(null);
   const [editingHousehold, setEditingHousehold] = useState<Household | null>(null);
-  const [householdFormKey, setHouseholdFormKey] = useState(0);
 
   // Handle URL hash changes with strict route protection against bypassing login
   useEffect(() => {
@@ -2324,7 +2323,7 @@ export default function App() {
   };
 
   // Save or Create Household from Form (Submitted directly to Barangay Command Center database)
-  const handleSaveHousehold = (householdData: Household) => {
+  const handleSaveHousehold = async (householdData: Household, waitForBackend = false): Promise<void> => {
     // Protect newly registered/updated household from polling race conditions
     recentlyUpdatedHouseholdsRef.current.set(householdData.id, Date.now());
 
@@ -2379,25 +2378,26 @@ export default function App() {
         : `Created new masterlist profile for ${householdData.headOfFamily} with ${householdData.numberOfMembers} members in ${householdData.purok}.`,
     });
 
-    // Asynchronously save/update to Laravel PostgreSQL backend
-    if (isEdit) {
-      laravelApi
-        .updateHousehold(householdData.id, householdData, {
+    const persistence = isEdit
+      ? laravelApi.updateHousehold(householdData.id, householdData, {
           name: currentOfficial ? currentOfficial.officialName : householdData.headOfFamily,
           role: currentOfficial ? currentOfficial.position : 'Resident Registrant',
         })
-        .catch((err) => {
-          console.warn('Backend household update note:', err);
-        });
+      : laravelApi.createHousehold(householdData, {
+          name: currentOfficial ? currentOfficial.officialName : householdData.headOfFamily,
+          role: currentOfficial ? currentOfficial.position : 'Resident Registrant',
+        })
+    if (waitForBackend) {
+      try {
+        await persistence;
+      } catch (err) {
+        console.warn(isEdit ? 'Backend household update note:' : 'Backend household creation note:', err);
+        throw err;
+      }
     } else {
-      laravelApi
-        .createHousehold(householdData, {
-          name: currentOfficial ? currentOfficial.officialName : householdData.headOfFamily,
-          role: currentOfficial ? currentOfficial.position : 'Resident Registrant',
-        })
-        .catch((err) => {
-          console.warn('Backend household creation note:', err);
-        });
+      persistence.catch((err) => {
+        console.warn(isEdit ? 'Backend household update note:' : 'Backend household creation note:', err);
+      });
     }
 
     setHouseholds(updatedList);
@@ -2407,13 +2407,10 @@ export default function App() {
 
   // Handle Resident Account Creation (WITHOUT Auto-Login: saves data and redirects to household/register)
   const handleCreateHouseholdAccount = async (savedHH: Household, account: HouseholdAccount) => {
-    // 1. Save household to masterlist
-    handleSaveHousehold(savedHH);
+    // Persist the household first so the resident token always resolves to a profile.
+    await handleSaveHousehold(savedHH, true);
 
-    // 2. Persist account to Laravel backend & PostgreSQL database
-    let resolvedAccount: HouseholdAccount = account;
-    try {
-      const created = await laravelApi.createHouseholdAccount({
+    const resolvedAccount = await laravelApi.createHouseholdAccount({
         email: account.email,
         password: account.passwordHash,
         householdId: savedHH.id,
@@ -2421,10 +2418,6 @@ export default function App() {
         barangay: savedHH.barangay,
         contactNumber: savedHH.contactNumber,
       });
-      if (created) resolvedAccount = created;
-    } catch (err) {
-      console.warn('Backend household account creation sync note:', err);
-    }
 
     // 3. Add account to registered household accounts state
     setHouseholdAccounts((prev) => {
@@ -2461,10 +2454,7 @@ export default function App() {
     if (soundEnabled) playNotificationSound('safe');
 
     // 5. DO NOT AUTO-LOGIN! Keep isResidentLoggedIn as false.
-    // Preserve official login if official is active, and redirect back to household /register with blank form.
-    setEditingHousehold(null);
-    setHouseholdFormKey((prev) => prev + 1);
-    navigateTo('household-form');
+    // The form shows the success state and resets itself for the next registration.
   };
 
   // Add Evacuation Center
@@ -2903,7 +2893,6 @@ export default function App() {
             />
           ) : (
             <HouseholdForm
-              key={householdFormKey}
               initialHousehold={editingHousehold}
               defaultBarangay={currentBarangay}
               barangayConfigs={barangayConfigs}
@@ -2914,9 +2903,7 @@ export default function App() {
               onSave={(savedHH) => {
                 handleSaveHousehold(savedHH);
               }}
-              onAccountCreated={(savedHH, account) => {
-                handleCreateHouseholdAccount(savedHH, account);
-              }}
+              onAccountCreated={handleCreateHouseholdAccount}
               onCancel={() => {
                 setEditingHousehold(null);
                 navigateTo('barangay-dashboard');
