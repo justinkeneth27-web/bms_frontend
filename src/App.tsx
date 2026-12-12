@@ -87,25 +87,54 @@ function getViewFromHash(hash: string): AppView {
   return 'official-login';
 }
 
-export default function App() {
-  // Load state strictly from authenticated session (resident cache restored only when resident token is active)
-  const [households, setHouseholds] = useState<Household[]>(() => {
-    try {
-      const isResidentSession =
-        sessionStorage.getItem('brgy_resident_session_active') === 'true' &&
-        Boolean(sessionStorage.getItem('barangay_resident_auth_token'));
-      if (isResidentSession) {
-        const cached = sessionStorage.getItem('brgy_resident_session_household');
-        if (cached) {
-          const parsed = JSON.parse(cached);
-          if (parsed && parsed.id) return [parsed];
-        }
-      }
-    } catch {
-      // ignore
+function getStoredOfficialIdentity(): { username: string; barangay: BarangayName } | null {
+  try {
+    if (
+      sessionStorage.getItem('brgy_official_session_active') !== 'true' ||
+      !sessionStorage.getItem('barangay_auth_token')
+    ) {
+      return null;
     }
-    return [];
-  });
+
+    const saved = sessionStorage.getItem('brgy_official_session_account');
+    if (!saved) return null;
+
+    const account = JSON.parse(saved);
+    if (
+      account &&
+      typeof account.username === 'string' &&
+      account.username &&
+      (account.barangay === 'Buang' || account.barangay === 'Nagsipit')
+    ) {
+      return { username: account.username, barangay: account.barangay };
+    }
+  } catch {
+    // Ignore unavailable or malformed session data.
+  }
+  return null;
+}
+
+function getInitialHouseholds(): Household[] {
+  try {
+    const isResidentSession =
+      sessionStorage.getItem('brgy_resident_session_active') === 'true' &&
+      Boolean(sessionStorage.getItem('barangay_resident_auth_token'));
+    if (isResidentSession) {
+      const cached = sessionStorage.getItem('brgy_resident_session_household');
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (parsed && parsed.id) return [parsed];
+      }
+    }
+  } catch {
+    // Ignore unavailable or malformed session data.
+  }
+  return [];
+}
+
+export default function App() {
+  // Resident sessions may restore their own cached profile; the official roster loads from the backend.
+  const [households, setHouseholds] = useState<Household[]>(getInitialHouseholds);
 
   const [centers, setCenters] = useState<EvacuationCenter[]>([]);
 
@@ -160,7 +189,9 @@ export default function App() {
     return BARANGAY_CONFIG;
   });
 
-  const [currentBarangay, setCurrentBarangay] = useState<BarangayName>('Buang');
+  const [currentBarangay, setCurrentBarangay] = useState<BarangayName>(
+    () => getStoredOfficialIdentity()?.barangay || 'Buang'
+  );
 
   // Live PostgreSQL + Laravel 11 Backend connectivity state
   const [backendStatus, setBackendStatus] = useState<'connected' | 'offline' | 'checking'>('checking');
@@ -1124,11 +1155,13 @@ export default function App() {
     if (currentView !== 'barangay-dashboard' && currentView !== 'household-dashboard') return;
     if (!isOfficialLoggedIn && !isResidentLoggedIn) return;
 
+    let isPolling = false;
     const interval = setInterval(async () => {
-      if (isSyncingRef.current) return;
+      if (isSyncingRef.current || isPolling) return;
+      isPolling = true;
       try {
         const remoteHouseholds = await laravelApi.getHouseholds({ barangay: currentBarangay });
-        if (Array.isArray(remoteHouseholds) && remoteHouseholds.length > 0) {
+        if (Array.isArray(remoteHouseholds)) {
           const changedList: Household[] = [];
           const now = Date.now();
 
@@ -1137,7 +1170,9 @@ export default function App() {
             if (now - ts > 20000) recentlyUpdatedHouseholdsRef.current.delete(id);
           }
 
-          if (isResidentLoggedInRef.current) {
+          if (remoteHouseholds.length === 0 && isOfficialLoggedInRef.current) {
+            setHouseholds([]);
+          } else if (remoteHouseholds.length > 0 && isResidentLoggedInRef.current) {
             const residentHousehold = remoteHouseholds[0];
             setHouseholds([residentHousehold]);
             try {
@@ -1145,7 +1180,7 @@ export default function App() {
             } catch {
               // ignore session cache failures
             }
-          } else {
+          } else if (remoteHouseholds.length > 0) {
             setHouseholds((prev) => {
               if (prev.length === 0) {
                 return remoteHouseholds;
@@ -1273,6 +1308,8 @@ export default function App() {
         }
       } catch {
         // Silent fail on minor network hiccup during polling
+      } finally {
+        isPolling = false;
       }
     }, 4000);
 
@@ -1343,7 +1380,6 @@ export default function App() {
       } catch {
         // ignore
       }
-
       // Purge all sensitive operational state from memory
       setHouseholds([]);
       setCenters([]);
@@ -2552,10 +2588,36 @@ export default function App() {
 
   // Update Barangay Config (Hotline, Lead Officer, etc.)
   const handleUpdateBarangayConfig = async (brgy: BarangayName, updates: Partial<BarangayConfig>) => {
-    const savedConfig = await laravelApi.updateBarangayConfig(brgy, updates, {
-      name: currentOfficial ? currentOfficial.officialName : undefined,
-      role: currentOfficial ? currentOfficial.position : undefined,
-    });
+    const optimisticResidentLock = updates.residentCenterChangeUnlocked;
+    const previousResidentLock = barangayConfigs[brgy]?.residentCenterChangeUnlocked ?? false;
+    if (optimisticResidentLock !== undefined) {
+      setBarangayConfigs((prev) => ({
+        ...prev,
+        [brgy]: {
+          ...prev[brgy],
+          residentCenterChangeUnlocked: optimisticResidentLock,
+        },
+      }));
+    }
+
+    let savedConfig: BarangayConfig;
+    try {
+      savedConfig = await laravelApi.updateBarangayConfig(brgy, updates, {
+        name: currentOfficial ? currentOfficial.officialName : undefined,
+        role: currentOfficial ? currentOfficial.position : undefined,
+      });
+    } catch (error) {
+      if (optimisticResidentLock !== undefined) {
+        setBarangayConfigs((prev) => ({
+          ...prev,
+          [brgy]: {
+            ...prev[brgy],
+            residentCenterChangeUnlocked: previousResidentLock,
+          },
+        }));
+      }
+      throw error;
+    }
 
     setBarangayConfigs((prev) => {
       const updated = {

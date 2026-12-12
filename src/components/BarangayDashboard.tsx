@@ -573,6 +573,7 @@ export const BarangayDashboard: React.FC<BarangayDashboardProps> = ({
 
   // Metric Totals
   const totalHouseholdsCount = barangayHouseholds.length;
+  const isLoadingHouseholds = isSyncing && totalHouseholdsCount === 0;
   const needEvacCount = barangayHouseholds.filter((h) => getEffectiveStatus(h) === 'EMERGENCY').length;
   const moderateCount = barangayHouseholds.filter((h) => getEffectiveStatus(h) === 'MODERATE').length;
   const safeCount = barangayHouseholds.filter((h) => getEffectiveStatus(h) === 'SAFE').length;
@@ -1008,12 +1009,12 @@ export const BarangayDashboard: React.FC<BarangayDashboardProps> = ({
                   <div className="flex items-center gap-2 text-[10px] font-bold text-slate-500">
                     <span className="flex items-center gap-1 text-red-600">
                       <span className="w-2 h-2 rounded-full bg-red-600 animate-ping"></span>
-                      {needEvacCount} Emergency
+                      {isLoadingHouseholds ? '—' : needEvacCount} Emergency
                     </span>
                     <span className="text-slate-300">|</span>
-                    <span className="text-amber-600">● {moderateCount} Evacuated</span>
+                    <span className="text-amber-600">● {isLoadingHouseholds ? '—' : moderateCount} Evacuated</span>
                     <span className="text-slate-300">|</span>
-                    <span className="text-emerald-600">● {safeCount} Safe</span>
+                    <span className="text-emerald-600">● {isLoadingHouseholds ? '—' : safeCount} Safe</span>
                   </div>
                 </div>
 
@@ -1123,7 +1124,7 @@ export const BarangayDashboard: React.FC<BarangayDashboardProps> = ({
                       Household Directory
                     </h3>
                     <span className="px-2 py-0.5 bg-blue-600 text-white rounded text-[10px] font-bold">
-                      {filteredHouseholds.length} Records
+                      {isLoadingHouseholds ? 'Loading…' : `${filteredHouseholds.length} Records`}
                     </span>
                     <span className="px-2 py-0.5 bg-slate-100 text-slate-600 border border-slate-200 rounded text-[10px] font-bold hidden sm:inline-flex items-center gap-1">
                       <Shield className="w-3 h-3 text-blue-600" />
@@ -1190,7 +1191,9 @@ export const BarangayDashboard: React.FC<BarangayDashboardProps> = ({
                       {filteredHouseholds.length === 0 ? (
                         <tr>
                           <td colSpan={8} className="p-6 text-center text-slate-400 text-xs">
-                            No household responses match the selected filters.
+                            {isLoadingHouseholds
+                              ? 'Loading household records…'
+                              : 'No household responses match the selected filters.'}
                           </td>
                         </tr>
                       ) : (
@@ -1482,7 +1485,7 @@ export const BarangayDashboard: React.FC<BarangayDashboardProps> = ({
                     <span>Active Alerts</span>
                     <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse"></span>
                   </p>
-                  <p className="text-2xl font-black text-red-600 mt-0.5">{needEvacCount}</p>
+                  <p className="text-2xl font-black text-red-600 mt-0.5">{isLoadingHouseholds ? '—' : needEvacCount}</p>
                   <p className="text-[10px] text-slate-500 font-medium">Requires Action • Click to filter</p>
                 </div>
 
@@ -1500,7 +1503,7 @@ export const BarangayDashboard: React.FC<BarangayDashboardProps> = ({
                     <span>Evacuated</span>
                     <span className="w-2 h-2 rounded-full bg-amber-400"></span>
                   </p>
-                  <p className="text-2xl font-black text-amber-500 mt-0.5">{moderateCount}</p>
+                  <p className="text-2xl font-black text-amber-500 mt-0.5">{isLoadingHouseholds ? '—' : moderateCount}</p>
                   <p className="text-[10px] text-slate-500 font-medium">Monitoring • Click to filter</p>
                 </div>
 
@@ -1515,8 +1518,10 @@ export const BarangayDashboard: React.FC<BarangayDashboardProps> = ({
                   }`}
                 >
                   <p className="text-[10px] font-bold text-slate-500 uppercase tracking-tight">Safe at Home</p>
-                  <p className="text-2xl font-black text-emerald-600 mt-0.5">{safeCount}</p>
-                  <p className="text-[10px] text-slate-500 font-medium">{totalHouseholdsCount} Total Records • Filter</p>
+                  <p className="text-2xl font-black text-emerald-600 mt-0.5">{isLoadingHouseholds ? '—' : safeCount}</p>
+                  <p className="text-[10px] text-slate-500 font-medium">
+                    {isLoadingHouseholds ? 'Loading records…' : `${totalHouseholdsCount} Total Records • Filter`}
+                  </p>
                 </div>
 
                 {/* Total Population */}
@@ -1532,8 +1537,10 @@ export const BarangayDashboard: React.FC<BarangayDashboardProps> = ({
                   }`}
                 >
                   <p className="text-[10px] font-bold text-slate-500 uppercase tracking-tight">Population</p>
-                  <p className="text-2xl font-black text-cyan-600 mt-0.5">{totalPopulation}</p>
-                  <p className="text-[10px] text-slate-500 font-medium">{pwdAndSpecialCount} PWD/Senior/Infant • Click to view all</p>
+                  <p className="text-2xl font-black text-cyan-600 mt-0.5">{isLoadingHouseholds ? '—' : totalPopulation}</p>
+                  <p className="text-[10px] text-slate-500 font-medium">
+                    {isLoadingHouseholds ? 'Loading records…' : `${pwdAndSpecialCount} PWD/Senior/Infant • Click to view all`}
+                  </p>
                 </button>
               </div>
 
