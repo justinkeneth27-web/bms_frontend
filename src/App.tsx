@@ -360,11 +360,13 @@ export default function App() {
     }
   }, [activeHousehold, isResidentLoggedIn]);
 
-  const assignedCenter =
-    activeHousehold?.status === 'MODERATE' &&
-    activeHousehold.evacuationVerificationStatus === 'Verified'
-      ? centers.find((c) => c.id === activeHousehold.evacuationCenterId)
-      : undefined;
+  const assignedCenter = activeHousehold?.evacuationCenterId
+    ? centers.find(
+        (center) =>
+          center.id === activeHousehold.evacuationCenterId &&
+          center.barangay === activeHousehold.barangay
+      )
+    : undefined;
 
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
 

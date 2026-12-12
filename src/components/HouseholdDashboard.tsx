@@ -498,7 +498,9 @@ export const HouseholdDashboard: React.FC<HouseholdDashboardProps> = ({
             {assignedCenter && (
               <div className="p-3.5 bg-slate-900 rounded-xl border border-slate-800 space-y-1">
                 <span className="text-[10px] font-bold uppercase text-slate-400 tracking-wide block">
-                  Assigned Evacuation Center
+                  {household.evacuationVerificationStatus === 'Verified'
+                    ? 'Confirmed Evacuation Center'
+                    : 'Selected Evacuation Center'}
                 </span>
                 <div className="text-base font-bold text-blue-400 flex items-center gap-2">
                   <MapPin className="w-4 h-4 text-red-400 shrink-0" />

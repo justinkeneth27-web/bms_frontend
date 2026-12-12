@@ -206,6 +206,7 @@ export const BarangayDashboard: React.FC<BarangayDashboardProps> = ({
   const activeHotline = activeBarangayConfig.hotline;
 
   const [safeCenterPickerHouseholdId, setSafeCenterPickerHouseholdId] = useState<string | null>(null);
+  const [centerDrafts, setCenterDrafts] = useState<Record<string, string>>({});
 
   // Dark mode state with persistent localStorage
   const [internalDarkMode, setInternalDarkMode] = useState<boolean>(() => {
@@ -1290,15 +1291,84 @@ export const BarangayDashboard: React.FC<BarangayDashboardProps> = ({
                               </td>
 
                               <td className="px-3 py-2.5">
-                                {center &&
-                                hh.status === 'MODERATE' &&
-                                hh.evacuationVerificationStatus === 'Verified' ? (
-                                  <span className="text-blue-700 font-semibold text-[11px] flex items-center gap-1">
-                                    <Building className="w-3 h-3" />
-                                    <span>{center.name}</span>
-                                  </span>
+                                {center && hh.status === 'MODERATE' ? (
+                                  <div className="space-y-1">
+                                    <span className="text-blue-700 font-semibold text-[11px] flex items-center gap-1">
+                                      <Building className="w-3 h-3" />
+                                      <span>{center.name}</span>
+                                    </span>
+                                    {needsEvacuationConfirmation && (
+                                      <span className="block text-[10px] text-amber-600">
+                                        Awaiting confirmation
+                                      </span>
+                                    )}
+                                  </div>
                                 ) : (
                                   <span className="text-slate-400 text-[11px]">Unassigned</span>
+                                )}
+                                {needsEvacuationConfirmation && barangayCenters.length > 0 && (
+                                  <div className="mt-1.5 space-y-1" onClick={(e) => e.stopPropagation()}>
+                                    <select
+                                      aria-label={`Assigned evacuation center for ${hh.headOfFamily}`}
+                                      value={centerDrafts[hh.id] ?? hh.evacuationCenterId ?? ''}
+                                      onChange={(e) =>
+                                        setCenterDrafts((prev) => ({ ...prev, [hh.id]: e.target.value }))
+                                      }
+                                      className="w-full min-w-[130px] rounded-md border border-blue-300 bg-white px-2 py-1 text-[10px] font-semibold text-slate-800"
+                                    >
+                                      <option value="" disabled>
+                                        Select a center
+                                      </option>
+                                      {barangayCenters.map((availableCenter) => (
+                                        <option key={availableCenter.id} value={availableCenter.id}>
+                                          {availableCenter.name} ({availableCenter.purok})
+                                        </option>
+                                      ))}
+                                    </select>
+                                    {(centerDrafts[hh.id] ?? hh.evacuationCenterId ?? '') !==
+                                      (hh.evacuationCenterId ?? '') && (
+                                      <div className="flex items-center gap-1">
+                                        <button
+                                          type="button"
+                                          disabled={!centerDrafts[hh.id]}
+                                          onClick={() => {
+                                            const selectedCenter = barangayCenters.find(
+                                              (availableCenter) => availableCenter.id === centerDrafts[hh.id]
+                                            );
+                                            if (!selectedCenter) return;
+                                            onUpdateHouseholdStatus(
+                                              hh.id,
+                                              'MODERATE',
+                                              `Evacuated to ${selectedCenter.name} (${selectedCenter.purok}) - awaiting barangay confirmation`,
+                                              selectedCenter.id,
+                                              hh.evacuationVerificationStatus ?? 'Pending'
+                                            );
+                                            setCenterDrafts((prev) => {
+                                              const next = { ...prev };
+                                              delete next[hh.id];
+                                              return next;
+                                            });
+                                          }}
+                                          className="rounded bg-blue-600 px-2 py-1 text-[10px] font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"
+                                        >
+                                          Save
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setCenterDrafts((prev) => {
+                                              const next = { ...prev };
+                                              delete next[hh.id];
+                                              return next;
+                                            })
+                                          }
+                                          className="rounded border border-slate-300 px-2 py-1 text-[10px] font-semibold text-slate-600 hover:bg-slate-100"
+                                        >
+                                          Cancel
+                                        </button>
+                                      </div>
+                                    )}
+                                  </div>
                                 )}
                               </td>
 
