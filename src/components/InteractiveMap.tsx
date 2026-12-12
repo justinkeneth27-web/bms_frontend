@@ -160,7 +160,12 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
     if (mode === 'dashboard') {
       // Add Evacuation Centers
       centers.forEach((center) => {
-        const liveAssigned = households.filter((h) => h.evacuationCenterId === center.id).length;
+        const liveAssigned = households.filter(
+          (household) =>
+            household.evacuationCenterId === center.id &&
+            household.status === 'MODERATE' &&
+            household.evacuationVerificationStatus === 'Verified'
+        ).length;
         const assigned = households.length > 0 ? liveAssigned : (center.assignedCount ?? 0);
         const marker = L.marker([center.location.lat, center.location.lng], {
           icon: createCenterIcon(center.name, assigned, center.capacityFamilies),

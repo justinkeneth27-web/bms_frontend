@@ -1,5 +1,4 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { createPortal } from 'react-dom';
 import {
   AlertStatus,
   BarangayConfig,
@@ -40,7 +39,6 @@ import {
   Layers,
   CheckCircle2,
   Clock,
-  ChevronDown,
   ChevronRight,
   ShieldAlert,
   ClipboardList,
@@ -300,8 +298,6 @@ export const BarangayDashboard: React.FC<BarangayDashboardProps> = ({
   const [statusFilter, setStatusFilter] = useState<'ALL' | AlertStatus>('ALL');
   const [evacuationFilter, setEvacuationFilter] = useState<'ALL' | 'ASSIGNED' | 'UNASSIGNED'>('ALL');
   const [specialFilter, setSpecialFilter] = useState<'ANY' | SpecialCategory>('ANY');
-  const [statusDropdownHouseholdId, setStatusDropdownHouseholdId] = useState<string | null>(null);
-  const [statusDropdownPosition, setStatusDropdownPosition] = useState<{ top: number; left: number } | null>(null);
 
   // Notification dropdown
   const [showNotifications, setShowNotifications] = useState(false);
@@ -541,6 +537,7 @@ export const BarangayDashboard: React.FC<BarangayDashboardProps> = ({
 
   const getEffectiveStatus = (hh: Household): AlertStatus => {
     if (hh.status === 'EMERGENCY') return 'EMERGENCY';
+    if (hh.status === 'MODERATE' && hh.evacuationVerificationStatus !== 'Verified') return 'EMERGENCY';
     if (hh.status === 'MODERATE' || Boolean(hh.evacuationCenterId)) return 'MODERATE';
     return 'SAFE';
   };
@@ -573,66 +570,6 @@ export const BarangayDashboard: React.FC<BarangayDashboardProps> = ({
       return true;
     });
   }, [barangayHouseholds, searchQuery, statusFilter, evacuationFilter, specialFilter]);
-
-  const statusDropdownHousehold = filteredHouseholds.find((hh) => hh.id === statusDropdownHouseholdId);
-
-  const closeStatusDropdown = () => {
-    setStatusDropdownHouseholdId(null);
-    setStatusDropdownPosition(null);
-  };
-
-  const toggleStatusDropdown = (event: React.MouseEvent<HTMLButtonElement>, householdId: string) => {
-    if (statusDropdownHouseholdId === householdId) {
-      closeStatusDropdown();
-      return;
-    }
-
-    const menuHeight = 104;
-    const menuWidth = 144;
-    const triggerRect = event.currentTarget.getBoundingClientRect();
-    const fitsBelow = triggerRect.bottom + menuHeight + 8 <= window.innerHeight;
-    const requestedTop = fitsBelow ? triggerRect.bottom + 4 : triggerRect.top - menuHeight - 4;
-    const maxTop = Math.max(8, window.innerHeight - menuHeight - 8);
-    const maxLeft = Math.max(8, window.innerWidth - menuWidth - 8);
-
-    setStatusDropdownPosition({
-      top: Math.max(8, Math.min(requestedTop, maxTop)),
-      left: Math.max(8, Math.min(triggerRect.left, maxLeft)),
-    });
-    setStatusDropdownHouseholdId(householdId);
-  };
-
-  useEffect(() => {
-    if (!statusDropdownHouseholdId) return;
-
-    const closeOnOutsideClick = (event: PointerEvent) => {
-      const target = event.target;
-      if (
-        target instanceof Element &&
-        (target.closest('[data-status-dropdown-trigger]') || target.closest('[data-status-menu]'))
-      ) {
-        return;
-      }
-      closeStatusDropdown();
-    };
-    const closeOnViewportChange = () => closeStatusDropdown();
-
-    document.addEventListener('pointerdown', closeOnOutsideClick);
-    window.addEventListener('scroll', closeOnViewportChange, true);
-    window.addEventListener('resize', closeOnViewportChange);
-
-    return () => {
-      document.removeEventListener('pointerdown', closeOnOutsideClick);
-      window.removeEventListener('scroll', closeOnViewportChange, true);
-      window.removeEventListener('resize', closeOnViewportChange);
-    };
-  }, [statusDropdownHouseholdId]);
-
-  useEffect(() => {
-    if (statusDropdownHouseholdId && !statusDropdownHousehold) {
-      closeStatusDropdown();
-    }
-  }, [statusDropdownHouseholdId, statusDropdownHousehold]);
 
   // Metric Totals
   const totalHouseholdsCount = barangayHouseholds.length;
@@ -1263,7 +1200,7 @@ export const BarangayDashboard: React.FC<BarangayDashboardProps> = ({
                           const isEmergency = effectiveStatus === 'EMERGENCY';
                           const isModerate = effectiveStatus === 'MODERATE';
                           const needsEvacuationConfirmation =
-                            isModerate && hh.evacuationVerificationStatus !== 'Verified';
+                            hh.status === 'MODERATE' && hh.evacuationVerificationStatus !== 'Verified';
 
                           return (
                             <tr
@@ -1309,73 +1246,50 @@ export const BarangayDashboard: React.FC<BarangayDashboardProps> = ({
                               </td>
 
                               <td className="px-3 py-2.5">
-                                {isModerate && hh.evacuationVerificationStatus === 'Pending' ? (
-                                  <div className="relative inline-block" onClick={(event) => event.stopPropagation()}>
-                                    <button
-                                      type="button"
-                                      aria-label={`Choose status for ${hh.headOfFamily}`}
-                                      aria-haspopup="menu"
-                                      aria-controls={`status-menu-${hh.id}`}
-                                      aria-expanded={statusDropdownHouseholdId === hh.id}
-                                      data-status-dropdown-trigger
-                                      onClick={(event) => toggleStatusDropdown(event, hh.id)}
-                                      className="flex w-32 items-center justify-between rounded-md border border-amber-300 bg-white px-2 py-1 text-[10px] font-semibold text-slate-700 outline-none hover:bg-amber-50 focus:ring-2 focus:ring-amber-400 dark:border-amber-700 dark:bg-slate-900 dark:text-slate-100 dark:hover:bg-slate-800"
-                                    >
-                                      <span>Set status...</span>
-                                      <ChevronDown className="h-3 w-3" />
-                                    </button>
-                                  </div>
-                                ) : isEmergency ? (
-                                  <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider bg-red-600 text-white inline-block shadow-2xs">
-                                    NEED EVACUATE
-                                  </span>
-                                ) : isModerate ? (
-                                  <span
-                                  className={`px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider text-white inline-block shadow-2xs ${
-                                    hh.evacuationVerificationStatus === 'Verified'
-                                      ? 'bg-emerald-600'
-                                      : hh.evacuationVerificationStatus === 'Needs Follow-up'
-                                        ? 'bg-red-600'
-                                        : 'bg-amber-500'
-                                  }`}
-                                  >
-                                  {hh.evacuationVerificationStatus === 'Verified'
-                                    ? 'VERIFIED EVACUATED'
-                                    : hh.evacuationVerificationStatus === 'Needs Follow-up'
-                                      ? 'FOLLOW-UP NEEDED'
-                                      : 'EVACUATED • UNCONFIRMED'}
-                                  </span>
-                                ) : (
-                                  <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider bg-emerald-600 text-white inline-block shadow-2xs">
-                                    SAFE
-                                  </span>
-                                )}
-                                {isModerate && hh.evacuationVerificationStatus !== 'Pending' && (
-                                  <div
-                                    className="mt-1.5 flex flex-col items-start gap-1"
-                                    onClick={(e) => e.stopPropagation()}
-                                  >
-                                    <span
-                                      className={`text-[10px] font-semibold ${
-                                        hh.evacuationVerificationStatus === 'Verified'
-                                          ? 'text-emerald-700'
-                                          : hh.evacuationVerificationStatus === 'Needs Follow-up'
-                                            ? 'text-red-600'
-                                            : 'text-amber-700'
-                                      }`}
-                                    >
-                                      {hh.evacuationVerificationStatus === 'Verified'
-                                        ? 'Barangay confirmed'
-                                        : hh.evacuationVerificationStatus === 'Needs Follow-up'
-                                          ? 'Needs follow-up'
-                                          : 'No confirmation recorded'}
-                                    </span>
-                                  </div>
-                                )}
+                                <select
+                                  aria-label={`Status alert for ${hh.headOfFamily}`}
+                                  value={effectiveStatus}
+                                  onClick={(event) => event.stopPropagation()}
+                                  onChange={(event) => {
+                                    event.stopPropagation();
+                                    const nextStatus = event.target.value as AlertStatus;
+                                    if (nextStatus === 'SAFE') {
+                                      onUpdateHouseholdStatus(
+                                        hh.id,
+                                        'SAFE',
+                                        'Marked Safe at Home by Barangay DRRM Official',
+                                        ''
+                                      );
+                                    } else if (nextStatus === 'EMERGENCY') {
+                                      onUpdateHouseholdStatus(
+                                        hh.id,
+                                        'EMERGENCY',
+                                        'Needs immediate evacuation assistance',
+                                        ''
+                                      );
+                                    } else {
+                                      const selectedCenter = hh.evacuationCenterId;
+                                      onUpdateHouseholdStatus(
+                                        hh.id,
+                                        'MODERATE',
+                                        hh.statusNote || 'Evacuated - confirmed by Barangay DRRM Official',
+                                        selectedCenter,
+                                        'Verified'
+                                      );
+                                    }
+                                  }}
+                                  className="w-full min-w-[120px] max-w-[190px] rounded-md border border-blue-400/70 bg-slate-950 px-2.5 py-2 text-[11px] font-bold text-white outline-none focus:ring-2 focus:ring-blue-400"
+                                >
+                                  <option value="SAFE">SAFE AT HOME</option>
+                                  <option value="MODERATE">EVACUATED</option>
+                                  <option value="EMERGENCY">NEED ASSISTANCE</option>
+                                </select>
                               </td>
 
                               <td className="px-3 py-2.5">
-                                {center ? (
+                                {center &&
+                                hh.status === 'MODERATE' &&
+                                hh.evacuationVerificationStatus === 'Verified' ? (
                                   <span className="text-blue-700 font-semibold text-[11px] flex items-center gap-1">
                                     <Building className="w-3 h-3" />
                                     <span>{center.name}</span>
@@ -1549,61 +1463,6 @@ export const BarangayDashboard: React.FC<BarangayDashboardProps> = ({
                 </div>
               </div>
             </div>
-
-            {statusDropdownHousehold && statusDropdownPosition && createPortal(
-              <div
-                id={`status-menu-${statusDropdownHousehold.id}`}
-                data-status-menu
-                role="menu"
-                onContextMenu={handlePreventContextMenu}
-                style={{ top: statusDropdownPosition.top, left: statusDropdownPosition.left }}
-                className="fixed z-[150] w-36 overflow-hidden rounded-md border border-slate-200 bg-white p-1 shadow-xl dark:border-slate-700 dark:bg-slate-900"
-              >
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    closeStatusDropdown();
-                    onUpdateHouseholdStatus(statusDropdownHousehold.id, 'SAFE', undefined, '');
-                  }}
-                  className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] font-semibold text-emerald-600 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950/50"
-                >
-                  <span className="h-2 w-2 rounded-full bg-emerald-500" />
-                  Safe
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    closeStatusDropdown();
-                    onUpdateHouseholdStatus(statusDropdownHousehold.id, 'EMERGENCY');
-                  }}
-                  className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] font-semibold text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/50"
-                >
-                  <span className="h-2 w-2 rounded-full bg-red-500" />
-                  Need evacuate
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    closeStatusDropdown();
-                    onUpdateHouseholdStatus(
-                      statusDropdownHousehold.id,
-                      'MODERATE',
-                      statusDropdownHousehold.statusNote,
-                      statusDropdownHousehold.evacuationCenterId,
-                      'Verified'
-                    );
-                  }}
-                  className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] font-semibold text-amber-600 hover:bg-amber-50 dark:text-amber-400 dark:hover:bg-amber-950/50"
-                >
-                  <span className="h-2 w-2 rounded-full bg-amber-400" />
-                  Evacuated
-                </button>
-              </div>,
-              document.body
-            )}
 
             {/* Right 4-Columns: Live Notifications + Metric Bento + Center Capacity + Crisis Tips */}
             <div className="lg:col-span-4 flex flex-col space-y-4">
@@ -1870,7 +1729,12 @@ export const BarangayDashboard: React.FC<BarangayDashboardProps> = ({
 
                 <div className="space-y-2.5">
                   {barangayCenters.map((center) => {
-                    const liveAssigned = barangayHouseholds.filter((h) => h.evacuationCenterId === center.id).length;
+                    const liveAssigned = barangayHouseholds.filter(
+                      (h) =>
+                        h.evacuationCenterId === center.id &&
+                        h.status === 'MODERATE' &&
+                        h.evacuationVerificationStatus === 'Verified'
+                    ).length;
                     const assigned = households.length > 0 ? liveAssigned : (center.assignedCount ?? 0);
                     const capacity = center.capacityFamilies;
                     const percent = capacity > 0 ? Math.min(100, Math.round((assigned / capacity) * 100)) : 0;

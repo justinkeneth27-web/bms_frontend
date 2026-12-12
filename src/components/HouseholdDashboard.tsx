@@ -52,8 +52,7 @@ export const HouseholdDashboard: React.FC<HouseholdDashboardProps> = ({
   const [isSyncingStatus, setIsSyncingStatus] = useState<boolean>(false);
   const [showEvacCenterPicker, setShowEvacCenterPicker] = useState<boolean>(false);
   const [selectedCenterId, setSelectedCenterId] = useState<string>(household.evacuationCenterId || '');
-
-  const barangayCenters = allCenters.filter((c) => c.barangay === household.barangay);
+  const barangayCenters = allCenters.filter((center) => center.barangay === household.barangay);
   const residentStatusAttempts = Math.min(
     RESIDENT_STATUS_UPDATE_LIMIT,
     Math.max(0, household.residentStatusAttempts ?? 0)
@@ -105,15 +104,14 @@ export const HouseholdDashboard: React.FC<HouseholdDashboardProps> = ({
     }, 4500);
   };
 
-  const handleConfirmEvacuatedCenter = (centerId: string) => {
-    if (evacuationChoiceUsed || residentStatusLocked || isSyncingStatus) return;
-    const chosen = barangayCenters.find((c) => c.id === centerId);
+  const handleConfirmEvacuatedCenter = () => {
+    if (!selectedCenterId || evacuationChoiceUsed || residentStatusLocked || isSyncingStatus) return;
+    const chosen = barangayCenters.find((center) => center.id === selectedCenterId);
     if (!chosen) return;
-    setSelectedCenterId(chosen.id);
     setShowEvacCenterPicker(false);
     handleSelectStatus(
       'MODERATE',
-      `Evacuated to ${chosen.name} (${chosen.purok})`,
+      `Evacuated to ${chosen.name} (${chosen.purok}) - awaiting barangay confirmation`,
       chosen.id
     );
   };
@@ -323,7 +321,6 @@ export const HouseholdDashboard: React.FC<HouseholdDashboardProps> = ({
               disabled={residentStatusLocked || isSyncingStatus}
               onClick={() => {
                 setShowEvacCenterPicker(false);
-                setSelectedCenterId('');
                 handleSelectStatus('SAFE', 'Safe at home • No immediate danger', '');
               }}
               className={`p-4 rounded-xl font-black text-sm border-2 transition flex flex-col items-center justify-center gap-1.5 cursor-pointer text-center ${
@@ -364,10 +361,11 @@ export const HouseholdDashboard: React.FC<HouseholdDashboardProps> = ({
               disabled={!canChooseEvacuationCenter || residentStatusLocked || isSyncingStatus}
               onClick={() => {
                 if (!canChooseEvacuationCenter) return;
-                if (barangayCenters.length === 0) {
-                  handleSelectStatus('MODERATE', 'Relocated to evacuation shelter / safe zone');
+                if (barangayCenters.length > 0) {
+                  setSelectedCenterId(household.evacuationCenterId || '');
+                  setShowEvacCenterPicker((previous) => !previous);
                 } else {
-                  setShowEvacCenterPicker((prev) => !prev);
+                  handleSelectStatus('MODERATE', 'Evacuated - awaiting barangay confirmation');
                 }
               }}
               className={`p-4 rounded-xl font-black text-sm border-2 transition flex flex-col items-center justify-center gap-1.5 cursor-pointer text-center ${
@@ -422,56 +420,51 @@ export const HouseholdDashboard: React.FC<HouseholdDashboardProps> = ({
             </div>
           )}
 
-          {/* Evacuation Center Dropdown when Resident clicks Evacuated */}
           {showEvacCenterPicker && barangayCenters.length > 0 && (
-            <div className="p-4 rounded-xl bg-slate-900 border border-blue-500/50 space-y-3 animate-fadeIn">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-xs font-bold text-blue-300 uppercase tracking-wide">
-                  <Building className="w-4 h-4 text-blue-400 shrink-0" />
-                  <span>Select Your Evacuation Center (Barangay {household.barangay})</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowEvacCenterPicker(false)}
-                  className="text-[11px] text-slate-400 hover:text-white cursor-pointer"
-                >
-                  Cancel
-                </button>
-              </div>
-
+            <div className="p-4 rounded-xl bg-slate-900 border border-blue-500/50 space-y-3">
+              <label
+                htmlFor="select-resident-evac-center"
+                className="block text-xs font-bold text-blue-300 uppercase tracking-wide"
+              >
+                Select your evacuation center
+              </label>
               <div className="flex flex-col sm:flex-row gap-2.5">
                 <select
                   id="select-resident-evac-center"
                   value={selectedCenterId}
-                  disabled={evacuationChoiceUsed || residentStatusLocked || isSyncingStatus}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setSelectedCenterId(val);
-                  }}
-                  className="flex-1 px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 text-xs font-semibold focus:border-blue-500 focus:ring-2 focus:ring-blue-500/30 outline-none cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+                  disabled={residentStatusLocked || isSyncingStatus}
+                  onChange={(event) => setSelectedCenterId(event.target.value)}
+                  className="flex-1 px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 text-xs font-semibold focus:border-blue-500 focus:ring-2 focus:ring-blue-500/30 outline-none disabled:opacity-50"
                 >
                   <option value="">-- Choose Evacuation Center --</option>
                   {barangayCenters.map((center) => (
                     <option key={center.id} value={center.id}>
-                      {center.name} ({center.purok}) • {center.assignedCount}/{center.capacityFamilies} Families [{center.status}]
+                      {center.name} ({center.purok}) • {center.assignedCount}/{center.capacityFamilies} Families
                     </option>
                   ))}
                 </select>
-
-                {selectedCenterId && (
-                  <button
-                    type="button"
-                    id="btn-confirm-resident-evac-center"
-                    disabled={evacuationChoiceUsed || residentStatusLocked || isSyncingStatus}
-                    onClick={() => handleConfirmEvacuatedCenter(selectedCenterId)}
-                    className="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition cursor-pointer shrink-0 disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    Confirm Evacuated
-                  </button>
-                )}
+                <button
+                  type="button"
+                  disabled={!selectedCenterId || residentStatusLocked || isSyncingStatus}
+                  onClick={handleConfirmEvacuatedCenter}
+                  className="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  Report Evacuated
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowEvacCenterPicker(false)}
+                  className="px-3 py-2.5 text-slate-400 hover:text-white rounded-xl text-xs font-semibold"
+                >
+                  Cancel
+                </button>
               </div>
+              <p className="text-[11px] text-slate-400">
+                The center will remain unassigned on the barangay dashboard until staff confirms your evacuation.
+              </p>
             </div>
           )}
+
         </div>
 
         {/* 2. Barangay Hotline Card */}

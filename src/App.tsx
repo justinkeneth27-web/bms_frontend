@@ -286,7 +286,11 @@ export default function App() {
   const activeHousehold =
     households.find((h) => h.id === activeHouseholdId) || households[0] || null;
 
-  const assignedCenter = centers.find((c) => c.id === activeHousehold?.evacuationCenterId);
+  const assignedCenter =
+    activeHousehold?.status === 'MODERATE' &&
+    activeHousehold.evacuationVerificationStatus === 'Verified'
+      ? centers.find((c) => c.id === activeHousehold.evacuationCenterId)
+      : undefined;
 
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
 
@@ -498,7 +502,11 @@ export default function App() {
     setCenters((prevCenters) =>
       prevCenters.map((center) => {
         const assigned = households.filter(
-          (h) => h.barangay === center.barangay && h.evacuationCenterId === center.id
+          (h) =>
+            h.barangay === center.barangay &&
+            h.status === 'MODERATE' &&
+            h.evacuationVerificationStatus === 'Verified' &&
+            h.evacuationCenterId === center.id
         ).length;
         return { ...center, assignedCount: assigned };
       })
@@ -1228,7 +1236,11 @@ export default function App() {
                 setCenters(
                   remoteCenters.map((center) => {
                     const localAssigned = remoteHouseholds.filter(
-                      (h) => h.barangay === center.barangay && h.evacuationCenterId === center.id
+                      (h) =>
+                        h.barangay === center.barangay &&
+                        h.evacuationCenterId === center.id &&
+                        h.status === 'MODERATE' &&
+                        h.evacuationVerificationStatus === 'Verified'
                     ).length;
                     return { ...center, assignedCount: localAssigned };
                   })
@@ -1796,7 +1808,13 @@ export default function App() {
     evacuationVerificationStatus?: EvacuationVerificationStatus
   ) => {
     const nowIso = new Date().toISOString().replace('T', ' ').substring(0, 19);
-    let targetHousehold: Household | undefined;
+    const targetHousehold = households.find((household) => household.id === householdId);
+    const resolvedCenterForSync =
+      evacuationCenterId !== undefined
+        ? evacuationCenterId || ''
+        : status !== 'MODERATE' || !isOfficialLoggedIn
+          ? ''
+          : targetHousehold?.evacuationCenterId || '';
 
     // Immediately protect this household from polling overwrites for the next 10 seconds
     recentlyUpdatedHouseholdsRef.current.set(householdId, Date.now());
@@ -1813,10 +1831,7 @@ export default function App() {
     setHouseholds((prev) => {
       const target = prev.find((h) => h.id === householdId);
       if (!target) return prev;
-      targetHousehold = target;
-
-      const resolvedCenterId =
-        evacuationCenterId !== undefined ? (evacuationCenterId || undefined) : target.evacuationCenterId;
+      const resolvedCenterId = resolvedCenterForSync || undefined;
       const nextEvacuationVerificationStatus =
         evacuationVerificationStatus ??
         (status === 'MODERATE'
@@ -1846,9 +1861,7 @@ export default function App() {
       return prev.map((h) => (h.id === householdId ? updated : h));
     });
 
-    const hh = targetHousehold || households.find((h) => h.id === householdId);
-    const resolvedCenterForSync =
-      evacuationCenterId !== undefined ? evacuationCenterId : hh?.evacuationCenterId;
+    const hh = targetHousehold;
 
     if (hh) {
       const msg = `${hh.headOfFamily} (${hh.purok}, Brgy. ${hh.barangay}): "${effectiveNote}"`;
@@ -1893,7 +1906,7 @@ export default function App() {
       householdId,
       status,
       note: effectiveNote,
-      evacuationCenterId: evacuationCenterId !== undefined ? evacuationCenterId : undefined,
+      evacuationCenterId: resolvedCenterForSync,
       evacuationVerificationStatus:
         evacuationVerificationStatus ??
         (status === 'MODERATE'

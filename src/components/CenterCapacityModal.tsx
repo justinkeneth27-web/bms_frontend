@@ -49,7 +49,12 @@ export const CenterCapacityModal: React.FC<CenterCapacityModalProps> = ({
     : defaultCenter?.id || centers[0]?.id || '';
 
   const currentCenter = centers.find((c) => c.id === activeCenterId);
-  const assignedHouseholds = households.filter((h) => h.evacuationCenterId === activeCenterId);
+  const assignedHouseholds = households.filter(
+    (household) =>
+      household.evacuationCenterId === activeCenterId &&
+      household.status === 'MODERATE' &&
+      household.evacuationVerificationStatus === 'Verified'
+  );
   const unassignedEmergencyHouseholds = households.filter(
     (h) => h.status === 'EMERGENCY' && (!h.evacuationCenterId || h.evacuationCenterId !== activeCenterId)
   );
@@ -171,7 +176,12 @@ export const CenterCapacityModal: React.FC<CenterCapacityModalProps> = ({
               {centers.map((c) => {
                 const isSelected = c.id === activeCenterId;
                 const isDefault = isDefaultCenter(c);
-                const liveAssigned = households.filter((h) => h.evacuationCenterId === c.id).length;
+                const liveAssigned = households.filter(
+                  (household) =>
+                    household.evacuationCenterId === c.id &&
+                    household.status === 'MODERATE' &&
+                    household.evacuationVerificationStatus === 'Verified'
+                ).length;
                 const assigned = households.length > 0 ? liveAssigned : (c.assignedCount ?? 0);
                 const percent = c.capacityFamilies > 0 ? Math.min(100, Math.round((assigned / c.capacityFamilies) * 100)) : 0;
                 return (
@@ -481,7 +491,12 @@ export const CenterCapacityModal: React.FC<CenterCapacityModalProps> = ({
         {confirmDeleteId && (() => {
           const centerToDelete = centers.find((c) => c.id === confirmDeleteId);
           if (!centerToDelete) return null;
-          const assignedCount = households.filter((h) => h.evacuationCenterId === confirmDeleteId).length;
+          const assignedCount = households.filter(
+            (household) =>
+              household.evacuationCenterId === confirmDeleteId &&
+              household.status === 'MODERATE' &&
+              household.evacuationVerificationStatus === 'Verified'
+          ).length;
 
           return (
             <div className="fixed inset-0 z-[220] bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4">
