@@ -24,7 +24,6 @@ const API_BASE_URL = ENV_URL && ENV_URL.trim() !== '' ? ENV_URL.trim() : '/api/v
 
 export interface BackendHealthResponse {
   connected: boolean;
-  framework?: string;
   database?: {
     connected: boolean;
     message: string;
@@ -93,7 +92,6 @@ export const laravelApi = {
       const json = await res.json();
       return {
         connected: Boolean(json.status === 'ok'),
-        framework: json.framework,
         database: json.database,
         counts: json.counts,
         timestamp: json.timestamp,
