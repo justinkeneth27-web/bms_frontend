@@ -132,6 +132,38 @@ function getInitialHouseholds(): Household[] {
   return [];
 }
 
+const RECENT_HOUSEHOLD_UPDATE_WINDOW_MS = 20_000;
+
+function preserveRecentHouseholdUpdate(
+  remoteHousehold: Household,
+  localHousehold: Household | undefined,
+  updatedAt: number | undefined,
+  now: number
+): Household {
+  if (
+    !localHousehold ||
+    updatedAt === undefined ||
+    now - updatedAt > RECENT_HOUSEHOLD_UPDATE_WINDOW_MS
+  ) {
+    return remoteHousehold;
+  }
+
+  return {
+    ...remoteHousehold,
+    status: localHousehold.status,
+    statusNote: localHousehold.statusNote,
+    residentStatusAttempts:
+      localHousehold.residentStatusAttempts ?? remoteHousehold.residentStatusAttempts,
+    residentEvacuationChoiceUsed:
+      localHousehold.residentEvacuationChoiceUsed ?? remoteHousehold.residentEvacuationChoiceUsed,
+    evacuationCenterId: localHousehold.evacuationCenterId,
+    evacuationVerificationStatus:
+      localHousehold.evacuationVerificationStatus ?? remoteHousehold.evacuationVerificationStatus,
+    verificationStatus: localHousehold.verificationStatus ?? remoteHousehold.verificationStatus,
+    lastStatusUpdate: localHousehold.lastStatusUpdate,
+  };
+}
+
 export default function App() {
   // Resident sessions may restore their own cached profile; the official roster loads from the backend.
   const [households, setHouseholds] = useState<Household[]>(getInitialHouseholds);
@@ -164,6 +196,8 @@ export default function App() {
     }
     return [];
   });
+  const notificationsRef = useRef(notifications);
+  notificationsRef.current = notifications;
 
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
 
@@ -244,7 +278,7 @@ export default function App() {
   const processedSyncIdsRef = useRef<Set<string>>(new Set());
   // Synchronous in-memory deduplication cache for notifications to eliminate double-firing in StrictMode & multi-transport
   const recentNotifsRef = useRef<Map<string, number>>(new Map());
-  // Tracks householdIds that were recently updated locally — polling must NOT override them for 8 seconds
+  // Tracks householdIds that were recently updated locally so polling won't overwrite them for 20 seconds.
   const recentlyUpdatedHouseholdsRef = useRef<Map<string, number>>(new Map());
 
   const [authSecurityNotice, setAuthSecurityNotice] = useState<string | null>(null);
@@ -316,6 +350,15 @@ export default function App() {
   // Active household for resident dashboard
   const activeHousehold =
     households.find((h) => h.id === activeHouseholdId) || households[0] || null;
+
+  useEffect(() => {
+    if (!isResidentLoggedIn || !activeHousehold) return;
+    try {
+      sessionStorage.setItem('brgy_resident_session_household', JSON.stringify(activeHousehold));
+    } catch {
+      // ignore session cache failures
+    }
+  }, [activeHousehold, isResidentLoggedIn]);
 
   const assignedCenter =
     activeHousehold?.status === 'MODERATE' &&
@@ -579,6 +622,13 @@ export default function App() {
         return;
       }
 
+      const alreadyInFeed = notificationsRef.current.slice(0, 10).some((n) => {
+        if (householdId) {
+          return n.householdId === householdId && n.type === type && n.message.trim() === trimmedMsg;
+        }
+        return n.message.trim() === trimmedMsg && n.type === type;
+      });
+
       recentNotifsRef.current.set(primaryKey, now);
       recentNotifsRef.current.set(msgKey, now);
 
@@ -633,7 +683,7 @@ export default function App() {
         return [newNotif, ...cleanPrev];
       });
 
-      if (soundEnabled) {
+      if (soundEnabled && !alreadyInFeed) {
         playNotificationSound(type);
       }
     },
@@ -810,16 +860,18 @@ export default function App() {
           try {
             const remoteHouseholds = await laravelApi.getHouseholds();
             if (Array.isArray(remoteHouseholds)) {
-              setHouseholds(remoteHouseholds);
+              setHouseholds((prev) =>
+                remoteHouseholds.map((remoteHousehold) =>
+                  preserveRecentHouseholdUpdate(
+                    remoteHousehold,
+                    prev.find((household) => household.id === remoteHousehold.id),
+                    recentlyUpdatedHouseholdsRef.current.get(remoteHousehold.id),
+                    Date.now()
+                  )
+                )
+              );
               if (remoteHouseholds[0]?.barangay) {
                 setCurrentBarangay(remoteHouseholds[0].barangay);
-              }
-              try {
-                if (remoteHouseholds[0]) {
-                  sessionStorage.setItem('brgy_resident_session_household', JSON.stringify(remoteHouseholds[0]));
-                }
-              } catch {
-                // ignore
               }
             }
           } catch (err) {
@@ -880,13 +932,17 @@ export default function App() {
         const remoteHouseholds = await laravelApi.getHouseholds();
         if (!isActive || !remoteHouseholds[0]) return;
 
-        setHouseholds(remoteHouseholds);
+        setHouseholds((prev) =>
+          remoteHouseholds.map((remoteHousehold) =>
+            preserveRecentHouseholdUpdate(
+              remoteHousehold,
+              prev.find((household) => household.id === remoteHousehold.id),
+              recentlyUpdatedHouseholdsRef.current.get(remoteHousehold.id),
+              Date.now()
+            )
+          )
+        );
         setCurrentBarangay(remoteHouseholds[0].barangay);
-        try {
-          sessionStorage.setItem('brgy_resident_session_household', JSON.stringify(remoteHouseholds[0]));
-        } catch {
-          // ignore session cache failures
-        }
       } catch (error) {
         if (error instanceof Error && error.message === 'UNAUTHORIZED') {
           handleResidentLogoutRef.current(false);
@@ -1166,19 +1222,22 @@ export default function App() {
 
           // Clean up stale "recently updated" entries (older than 20s)
           for (const [id, ts] of recentlyUpdatedHouseholdsRef.current.entries()) {
-            if (now - ts > 20000) recentlyUpdatedHouseholdsRef.current.delete(id);
+            if (now - ts > RECENT_HOUSEHOLD_UPDATE_WINDOW_MS) recentlyUpdatedHouseholdsRef.current.delete(id);
           }
 
           if (remoteHouseholds.length === 0 && isOfficialLoggedInRef.current) {
             setHouseholds([]);
           } else if (remoteHouseholds.length > 0 && isResidentLoggedInRef.current) {
-            const residentHousehold = remoteHouseholds[0];
-            setHouseholds([residentHousehold]);
-            try {
-              sessionStorage.setItem('brgy_resident_session_household', JSON.stringify(residentHousehold));
-            } catch {
-              // ignore session cache failures
-            }
+            setHouseholds((prev) =>
+              remoteHouseholds.map((remoteHousehold) =>
+                preserveRecentHouseholdUpdate(
+                  remoteHousehold,
+                  prev.find((household) => household.id === remoteHousehold.id),
+                  recentlyUpdatedHouseholdsRef.current.get(remoteHousehold.id),
+                  now
+                )
+              )
+            );
           } else if (remoteHouseholds.length > 0) {
             setHouseholds((prev) => {
               if (prev.length === 0) {
